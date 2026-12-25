@@ -25,13 +25,17 @@ import org.apache.tuweni.bytes.Bytes32;
 import org.junit.jupiter.api.Test;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.Spec;
+import tech.pegasys.teku.spec.SpecMilestone;
 import tech.pegasys.teku.spec.TestSpecFactory;
 import tech.pegasys.teku.spec.datastructures.forkchoice.ForkChoicePayloadStatus;
 import tech.pegasys.teku.spec.datastructures.forkchoice.ReadOnlyForkChoiceStrategy;
 import tech.pegasys.teku.spec.datastructures.forkchoice.ReadOnlyStore;
 import tech.pegasys.teku.spec.datastructures.forkchoice.VoteTracker;
+import tech.pegasys.teku.spec.datastructures.operations.AttestationData;
+import tech.pegasys.teku.spec.datastructures.state.Checkpoint;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconState;
 import tech.pegasys.teku.spec.logic.common.util.ForkChoiceUtil;
+import tech.pegasys.teku.spec.networks.Eth2Network;
 import tech.pegasys.teku.spec.util.DataStructureUtil;
 
 class ForkChoiceUtilPqTest {
@@ -68,6 +72,48 @@ class ForkChoiceUtilPqTest {
     assertThat(coreWeight).isGreaterThan(UInt64.ZERO);
     assertThat(forkChoiceUtil.isHeadWeak(store, headRoot, coreWeight)).isFalse();
     assertThat(forkChoiceUtil.isHeadWeak(store, headRoot, coreWeight.plus(1))).isTrue();
+  }
+
+  /** From the fork on, a vote whose target is before it is refused, from either fork's rules. */
+  @Test
+  void refusesVotesWithATargetBeforeTheFork() {
+    final Spec forkAtTwo =
+        TestSpecFactory.create(
+            SpecMilestone.IZAR,
+            Eth2Network.MINIMAL,
+            builder -> builder.hezeForkEpoch(UInt64.ONE).izarForkEpoch(UInt64.valueOf(2)));
+    final Bytes32 root = Bytes32.repeat((byte) 0x01);
+    final ReadOnlyForkChoiceStrategy strategy = mock(ReadOnlyForkChoiceStrategy.class);
+    when(strategy.contains(root)).thenReturn(true);
+    when(strategy.blockSlot(root)).thenReturn(Optional.of(UInt64.valueOf(8)));
+    when(strategy.getAncestor(any(), any())).thenReturn(Optional.of(root));
+    final AttestationData hezeVote = vote(UInt64.valueOf(15), UInt64.ONE, root);
+    final AttestationData izarVote = vote(UInt64.valueOf(16), UInt64.valueOf(2), root);
+
+    assertThat(validate(forkAtTwo, strategy, UInt64.ONE, hezeVote)).isTrue();
+    assertThat(validate(forkAtTwo, strategy, UInt64.valueOf(2), hezeVote)).isFalse();
+    assertThat(validate(forkAtTwo, strategy, UInt64.valueOf(2), izarVote)).isTrue();
+  }
+
+  private static boolean validate(
+      final Spec spec,
+      final ReadOnlyForkChoiceStrategy strategy,
+      final UInt64 currentEpoch,
+      final AttestationData vote) {
+    return spec.atSlot(vote.getSlot())
+        .getForkChoiceUtil()
+        .validateOnAttestation(strategy, currentEpoch, vote)
+        .isSuccessful();
+  }
+
+  private static AttestationData vote(
+      final UInt64 slot, final UInt64 targetEpoch, final Bytes32 root) {
+    return new AttestationData(
+        slot,
+        UInt64.ZERO,
+        root,
+        new Checkpoint(UInt64.ZERO, Bytes32.ZERO),
+        new Checkpoint(targetEpoch, root));
   }
 
   private UInt64 findSlotWithCoreAndOrbitAttesters() {

@@ -599,6 +599,14 @@ public class ForkChoiceUtil {
       final AttestationData attestationData) {
     final Checkpoint target = attestationData.getTarget();
 
+    // Izar's validate_on_attestation ignores votes whose target is before the upgrade
+    final UInt64 izarForkEpoch = specConfig.getIzarForkEpoch();
+    if (currentEpoch.isGreaterThanOrEqualTo(izarForkEpoch)
+        && target.getEpoch().isLessThan(izarForkEpoch)) {
+      return AttestationProcessingResult.invalid(
+          "Attestations with a target before the Izar upgrade are not considered");
+    }
+
     // Use GENESIS_EPOCH for previous when genesis to avoid underflow
     final UInt64 previousEpoch =
         currentEpoch.isGreaterThan(SpecConfig.GENESIS_EPOCH)

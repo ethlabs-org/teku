@@ -91,6 +91,7 @@ public class PqVectors {
           .put("rewards/random", new RewardsTestExecutorPq())
           .put("rewards/inactivity_scores", new RewardsTestExecutorPq())
           .put("fork_choice/payload_boost", new ForkChoiceTestExecutor())
+          .put("fork_choice/upgrade", new ForkChoiceTestExecutor())
           .put("xmss/verify", new XmssVerifyTestExecutor())
           .putAll(ForkUpgradeTestExecutor.FORK_UPGRADE_TEST_TYPES)
           .putAll(TransitionTestExecutor.TRANSITION_TEST_TYPES)

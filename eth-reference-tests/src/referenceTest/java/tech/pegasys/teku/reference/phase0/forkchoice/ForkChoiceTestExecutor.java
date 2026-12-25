@@ -25,6 +25,8 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.google.common.collect.ImmutableMap;
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -81,6 +83,7 @@ import tech.pegasys.teku.spec.datastructures.forkchoice.ReadOnlyForkChoiceStrate
 import tech.pegasys.teku.spec.datastructures.forkchoice.ReadOnlyStore;
 import tech.pegasys.teku.spec.datastructures.forkchoice.VoteUpdater;
 import tech.pegasys.teku.spec.datastructures.operations.Attestation;
+import tech.pegasys.teku.spec.datastructures.operations.AttestationSchema;
 import tech.pegasys.teku.spec.datastructures.operations.AttesterSlashing;
 import tech.pegasys.teku.spec.datastructures.state.AnchorPoint;
 import tech.pegasys.teku.spec.datastructures.state.Checkpoint;
@@ -205,8 +208,12 @@ public class ForkChoiceTestExecutor implements TestExecutor {
     final ForkChoiceMetaData metaData = getMetaData(testDefinition);
     final boolean blsDisabled = metaData.getBlsSetting() == IGNORED;
     final Spec spec = testDefinition.getSpec(!blsDisabled);
+    // A vector that crosses a fork inside the store starts from a state of the fork before
     final BeaconState anchorState =
-        TestDataUtils.loadStateFromSsz(testDefinition, "anchor_state" + SSZ_SNAPPY_EXTENSION);
+        metaData.crossesFork()
+            ? TestDataUtils.loadSsz(
+                testDefinition, "anchor_state" + SSZ_SNAPPY_EXTENSION, spec::deserializeBeaconState)
+            : TestDataUtils.loadStateFromSsz(testDefinition, "anchor_state" + SSZ_SNAPPY_EXTENSION);
     final SignedBeaconBlock anchorBlock = loadAnchorBlock(testDefinition);
 
     final StorageSystem storageSystem =
@@ -529,7 +536,7 @@ public class ForkChoiceTestExecutor implements TestExecutor {
         TestDataUtils.loadSsz(
             testDefinition,
             attestationName + SSZ_SNAPPY_EXTENSION,
-            testDefinition.getSpec().getGenesisSchemaDefinitions().getAttestationSchema());
+            bytes -> getAttestationSchema(testDefinition, bytes).sszDeserialize(bytes));
     final Spec spec = testDefinition.getSpec();
     final ValidatableAttestation validatableAttestation =
         ValidatableAttestation.from(spec, attestation);
@@ -1167,17 +1174,42 @@ public class ForkChoiceTestExecutor implements TestExecutor {
     return metaData;
   }
 
+  /** The attestation's schema; a fork-crossing vector's attestations are read by their slot. */
+  private static AttestationSchema<?> getAttestationSchema(
+      final TestDefinition testDefinition, final Bytes attestation) {
+    final Spec spec = testDefinition.getSpec();
+    final boolean crossesFork;
+    try {
+      crossesFork = getMetaData(testDefinition).crossesFork();
+    } catch (final IOException e) {
+      throw new UncheckedIOException(e);
+    }
+    if (!crossesFork) {
+      return spec.getGenesisSchemaDefinitions().getAttestationSchema();
+    }
+    // The slot of the data, which follows the offset of the aggregation bits
+    final UInt64 slot = UInt64.fromLongBits(attestation.getLong(4, ByteOrder.LITTLE_ENDIAN));
+    return spec.atSlot(slot).getSchemaDefinitions().getAttestationSchema();
+  }
+
   @JsonIgnoreProperties(ignoreUnknown = true)
   private static class ForkChoiceMetaData {
-    static final ForkChoiceMetaData DEFAULT = new ForkChoiceMetaData(0);
+    static final ForkChoiceMetaData DEFAULT = new ForkChoiceMetaData(0, null);
 
     private ForkChoiceMetaData(
         @JsonProperty(value = "bls_setting", required = false, defaultValue = "0")
-            final int blsSetting) {
+            final int blsSetting,
+        @JsonProperty(value = "post_fork", required = false) final String postFork) {
       this.blsSetting = blsSetting;
+      this.postFork = postFork;
     }
 
     private final int blsSetting;
+    private final String postFork;
+
+    public boolean crossesFork() {
+      return postFork != null;
+    }
 
     public BlsSetting getBlsSetting() {
       return BlsSetting.forCode(blsSetting);
