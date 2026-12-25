@@ -19,23 +19,29 @@ import static tech.pegasys.teku.spec.constants.PqConstants.XMSS_DEPOSIT_PREFIX;
 
 import java.util.List;
 import org.apache.tuweni.bytes.Bytes;
+import org.apache.tuweni.bytes.Bytes32;
 import org.apache.tuweni.bytes.Bytes48;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import tech.pegasys.teku.bls.BLSPublicKey;
+import tech.pegasys.teku.bls.BLSSignature;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.Spec;
 import tech.pegasys.teku.spec.SpecMilestone;
 import tech.pegasys.teku.spec.SpecVersion;
 import tech.pegasys.teku.spec.TestSpecFactory;
+import tech.pegasys.teku.spec.constants.WithdrawalPrefixes;
 import tech.pegasys.teku.spec.datastructures.execution.versions.electra.ConsolidationRequest;
+import tech.pegasys.teku.spec.datastructures.execution.versions.electra.DepositRequest;
+import tech.pegasys.teku.spec.datastructures.execution.versions.gloas.BuilderDepositRequest;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconState;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.versions.pq.BeaconStatePq;
 import tech.pegasys.teku.spec.schemas.SchemaDefinitionsPq;
 import tech.pegasys.teku.spec.util.pq.PqTestGenesis;
+import tech.pegasys.teku.spec.util.pq.PqTestKeys;
 import tech.pegasys.teku.xmss.XmssPublicKey;
 
-/** Izar's request rules that no vector at {@code pq-orbit} 9954c20c covers. */
+/** Izar's request rules that no vector covers. */
 class ExecutionRequestsProcessorPqTest {
   private static final long ETH = 1_000_000_000L;
   // Validators may consolidate from genesis
@@ -76,6 +82,63 @@ class ExecutionRequestsProcessorPqTest {
             state -> state.getValidators().update(1, v -> v.withMaxEffectiveBalance(eth(2_048))));
 
     assertThat(consolidate(higherMaximum).getPendingConsolidations()).hasSize(1);
+  }
+
+  // No deposit request is processed after the fork
+  @Test
+  void depositRequestsAreIgnored() {
+    final DepositRequest request =
+        SchemaDefinitionsPq.required(izar.getSchemaDefinitions())
+            .getDepositRequestSchema()
+            .create(
+                requestKey(0),
+                Bytes32.wrap(
+                    Bytes.concatenate(
+                        WithdrawalPrefixes.COMPOUNDING_WITHDRAWAL_PREFIX,
+                        Bytes.wrap(new byte[11]),
+                        PqTestGenesis.getExecutionAddress(0).getWrappedBytes())),
+                eth(32),
+                BLSSignature.empty(),
+                UInt64.ZERO);
+    final BeaconState post =
+        genesis.updated(state -> processor.processDepositRequests(state, List.of(request)));
+    assertThat(post).isEqualTo(genesis);
+  }
+
+  // A builder deposit neither creates nor tops up a builder
+  @Test
+  void builderDepositsAreIgnored() {
+    final BeaconStatePq post =
+        BeaconStatePq.required(
+            genesis.updated(
+                state ->
+                    processor.processBuilderDepositRequests(
+                        state,
+                        List.of(
+                            builderDeposit(
+                                Bytes.concatenate(
+                                    XMSS_DEPOSIT_PREFIX,
+                                    PqTestKeys.getBuilderPublicKey(1).toBytes())),
+                            builderDeposit(
+                                PqTestKeys.getBuilderBlsPublicKey(2).toBytesCompressed()),
+                            builderDeposit(
+                                Bytes.concatenate(XMSS_DEPOSIT_PREFIX, key(0).toBytes()))))));
+
+    assertThat(post.getBuilders()).isEqualTo(genesis.getBuilders());
+  }
+
+  private BuilderDepositRequest builderDeposit(final Bytes pubkey) {
+    return SchemaDefinitionsPq.required(izar.getSchemaDefinitions())
+        .getBuilderDepositRequestSchema()
+        .create(
+            BLSPublicKey.fromBytesCompressed(Bytes48.wrap(pubkey)),
+            Bytes32.wrap(
+                Bytes.concatenate(
+                    WithdrawalPrefixes.BUILDER_WITHDRAWAL_PREFIX,
+                    Bytes.wrap(new byte[11]),
+                    PqTestGenesis.getBuilderExecutionAddress(1).getWrappedBytes())),
+            eth(1),
+            BLSSignature.empty());
   }
 
   private BeaconStatePq consolidate(final BeaconState state) {

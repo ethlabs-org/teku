@@ -116,18 +116,15 @@ public class BlockProcessorPq extends BlockProcessorGloas {
     this.executionRequestsProcessorPq = executionRequestsProcessor;
   }
 
-  // apply_parent_execution_payload: PQ registrations are no longer processed
+  // apply_parent_execution_payload: deposit and builder requests are not processed
   @Override
   protected void processParentExecutionRequests(
       final MutableBeaconStateGloas state,
       final ExecutionRequests requests,
       final Supplier<ValidatorExitContext> validatorExitContextSupplier) {
-    executionRequestsProcessorPq.processDepositRequests(state, requests.getDeposits());
     executionRequestsProcessorPq.processWithdrawalRequests(
         state, requests.getWithdrawals(), validatorExitContextSupplier);
     executionRequestsProcessorPq.processConsolidationRequests(state, requests.getConsolidations());
-    executionRequestsProcessorPq.processBuilderDepositRequests(
-        state, requests.getBuilderDeposits());
     executionRequestsProcessorPq.processBuilderExitRequests(state, requests.getBuilderExits());
   }
 

@@ -15,8 +15,6 @@ package tech.pegasys.teku.spec.logic.versions.pq.execution;
 
 import static tech.pegasys.teku.spec.config.SpecConfig.FAR_FUTURE_EPOCH;
 import static tech.pegasys.teku.spec.config.SpecConfigElectra.FULL_EXIT_REQUEST_AMOUNT;
-import static tech.pegasys.teku.spec.config.SpecConfigGloas.PAYLOAD_BUILDER_VERSION;
-import static tech.pegasys.teku.spec.logic.common.helpers.Predicates.getExecutionAddressUnchecked;
 
 import java.util.List;
 import java.util.Optional;
@@ -24,7 +22,6 @@ import java.util.function.Supplier;
 import org.apache.tuweni.bytes.Bytes48;
 import tech.pegasys.teku.bls.BLSPublicKey;
 import tech.pegasys.teku.infrastructure.bytes.Bytes20;
-import tech.pegasys.teku.infrastructure.ssz.SszMutableList;
 import tech.pegasys.teku.infrastructure.ssz.primitive.SszUInt64;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.config.SpecConfigPq;
@@ -47,7 +44,6 @@ import tech.pegasys.teku.spec.logic.versions.pq.helpers.BeaconStateMutatorsPq;
 import tech.pegasys.teku.spec.logic.versions.pq.helpers.MiscHelpersPq;
 import tech.pegasys.teku.spec.logic.versions.pq.helpers.PredicatesPq;
 import tech.pegasys.teku.spec.schemas.SchemaDefinitionsPq;
-import tech.pegasys.teku.xmss.XmssPublicKey;
 
 /**
  * Izar's execution requests (EIP-8148, EIP-8530, EIP-8531). A request names a validator or builder
@@ -84,26 +80,10 @@ public class ExecutionRequestsProcessorPq extends ExecutionRequestsProcessorGloa
     this.beaconStateAccessorsPq = beaconStateAccessors;
   }
 
-  // process_deposit_request: a request naming a BLS key is ignored, its amount not credited
+  /** Izar does not process deposit requests, so their amount is not credited. */
   @Override
   public void processDepositRequests(
-      final MutableBeaconState state, final List<DepositRequest> depositRequests) {
-    final MutableBeaconStatePq statePq = MutableBeaconStatePq.required(state);
-    for (final DepositRequest depositRequest : depositRequests) {
-      if (PredicatesPq.isLegacyPubkey(depositRequest.getPubkeyBytes())) {
-        continue;
-      }
-      statePq
-          .getPendingDeposits()
-          .append(
-              beaconStateMutatorsPq.createPendingDeposit(
-                  depositRequest.getPubkeyBytes(),
-                  depositRequest.getWithdrawalCredentials(),
-                  depositRequest.getAmount(),
-                  depositRequest.getSignatureBytes(),
-                  state.getSlot()));
-    }
-  }
+      final MutableBeaconState state, final List<DepositRequest> depositRequests) {}
 
   // process_withdrawal_request and process_consolidation_request skip a legacy key and look up the
   // XMSS key after the prefix
@@ -282,56 +262,10 @@ public class ExecutionRequestsProcessorPq extends ExecutionRequestsProcessorGloa
     return validator.getExecutionAddress().getWrappedBytes().equals(address.getWrappedBytes());
   }
 
-  // process_builder_deposit_request
+  /** Izar does not process builder deposit requests, so their amount is not credited. */
   @Override
   public void processBuilderDepositRequests(
-      final MutableBeaconState state, final List<BuilderDepositRequest> builderDepositRequests) {
-    for (final BuilderDepositRequest request : builderDepositRequests) {
-      if (!predicatesPq.isBuilderWithdrawalCredential(request.getWithdrawalCredentials())) {
-        continue;
-      }
-      final Bytes48 pubkeyBytes = request.getPubkey().toBytesCompressed();
-      final XmssPublicKey pubkey =
-          MiscHelpersPq.computeDepositPubkey(pubkeyBytes, request.getWithdrawalCredentials());
-      final Optional<Integer> existingIndex = beaconStateAccessorsPq.getBuilderIndex(state, pubkey);
-      if (existingIndex.isEmpty()) {
-        final UInt64 builderIndex = beaconStateAccessorsPq.getIndexForNewBuilder(state);
-        beaconStateMutatorsPq.addBuilderToRegistry(
-            state,
-            pubkey,
-            PAYLOAD_BUILDER_VERSION,
-            getExecutionAddressUnchecked(request.getWithdrawalCredentials()),
-            request.getAmount(),
-            state.getSlot());
-        if (PredicatesPq.isLegacyPubkey(pubkeyBytes)) {
-          beaconStateMutatorsPq.initiateBuilderExit(state, builderIndex);
-        }
-      } else {
-        final SszMutableList<Builder> builders = MutableBeaconStatePq.required(state).getBuilders();
-        final Builder builder = builders.get(existingIndex.get());
-        // a legacy deposit tops up only a builder with its own address
-        if (PredicatesPq.isLegacyPubkey(pubkeyBytes)
-            && !builder
-                .getExecutionAddress()
-                .equals(getExecutionAddressUnchecked(request.getWithdrawalCredentials()))) {
-          continue;
-        }
-        Builder modifiedBuilder = builder;
-        if (!builder.getWithdrawableEpoch().equals(FAR_FUTURE_EPOCH)
-            && builder.getBalance().isZero()) {
-          modifiedBuilder =
-              modifiedBuilder.copyWithNewWithdrawableEpoch(
-                  beaconStateAccessorsPq
-                      .getCurrentEpoch(state)
-                      .plus(specConfigPq.getMinBuilderWithdrawabilityDelay()));
-        }
-        modifiedBuilder =
-            modifiedBuilder.copyWithNewBalance(
-                modifiedBuilder.getBalance().plus(request.getAmount()));
-        builders.set(existingIndex.get(), modifiedBuilder);
-      }
-    }
-  }
+      final MutableBeaconState state, final List<BuilderDepositRequest> builderDepositRequests) {}
 
   // process_builder_exit_request
   @Override
