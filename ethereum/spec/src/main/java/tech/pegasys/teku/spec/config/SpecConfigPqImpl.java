@@ -28,6 +28,7 @@ public class SpecConfigPqImpl extends DelegatingSpecConfigHeze implements SpecCo
   private final int maxAttestationSignaturesPerBlock;
   private final int maxAttesterSlashingSignaturesPerBlock;
   private final int maxAttesterSlashingsIzar;
+  private final int maxPendingDepositsPerEpochIzar;
   private final UInt64 maxEffectiveBalanceIzar;
   private final int unregisteredValidatorWithdrawabilityDelay;
   private final int coreSize;
@@ -45,6 +46,7 @@ public class SpecConfigPqImpl extends DelegatingSpecConfigHeze implements SpecCo
       final int maxAttestationSignaturesPerBlock,
       final int maxAttesterSlashingSignaturesPerBlock,
       final int maxAttesterSlashingsIzar,
+      final int maxPendingDepositsPerEpochIzar,
       final UInt64 maxEffectiveBalanceIzar,
       final int unregisteredValidatorWithdrawabilityDelay,
       final int coreSize,
@@ -60,6 +62,7 @@ public class SpecConfigPqImpl extends DelegatingSpecConfigHeze implements SpecCo
     this.maxAttestationSignaturesPerBlock = maxAttestationSignaturesPerBlock;
     this.maxAttesterSlashingSignaturesPerBlock = maxAttesterSlashingSignaturesPerBlock;
     this.maxAttesterSlashingsIzar = maxAttesterSlashingsIzar;
+    this.maxPendingDepositsPerEpochIzar = maxPendingDepositsPerEpochIzar;
     this.maxEffectiveBalanceIzar = maxEffectiveBalanceIzar;
     this.unregisteredValidatorWithdrawabilityDelay = unregisteredValidatorWithdrawabilityDelay;
     this.coreSize = coreSize;
@@ -114,6 +117,11 @@ public class SpecConfigPqImpl extends DelegatingSpecConfigHeze implements SpecCo
   }
 
   @Override
+  public int getMaxPendingDepositsPerEpochIzar() {
+    return maxPendingDepositsPerEpochIzar;
+  }
+
+  @Override
   public UInt64 getMaxEffectiveBalanceIzar() {
     return maxEffectiveBalanceIzar;
   }
@@ -165,6 +173,7 @@ public class SpecConfigPqImpl extends DelegatingSpecConfigHeze implements SpecCo
         && maxAttestationSignaturesPerBlock == that.maxAttestationSignaturesPerBlock
         && maxAttesterSlashingSignaturesPerBlock == that.maxAttesterSlashingSignaturesPerBlock
         && maxAttesterSlashingsIzar == that.maxAttesterSlashingsIzar
+        && maxPendingDepositsPerEpochIzar == that.maxPendingDepositsPerEpochIzar
         && maxEffectiveBalanceIzar.equals(that.maxEffectiveBalanceIzar)
         && unregisteredValidatorWithdrawabilityDelay
             == that.unregisteredValidatorWithdrawabilityDelay
@@ -186,6 +195,7 @@ public class SpecConfigPqImpl extends DelegatingSpecConfigHeze implements SpecCo
         maxAttestationSignaturesPerBlock,
         maxAttesterSlashingSignaturesPerBlock,
         maxAttesterSlashingsIzar,
+        maxPendingDepositsPerEpochIzar,
         maxEffectiveBalanceIzar,
         unregisteredValidatorWithdrawabilityDelay,
         coreSize,

@@ -48,6 +48,8 @@ public interface SpecConfigPq extends SpecConfigHeze, NetworkingSpecConfigPq {
 
   int getMaxAttesterSlashingsIzar();
 
+  int getMaxPendingDepositsPerEpochIzar();
+
   // Config
   int getUnregisteredValidatorWithdrawabilityDelay();
 

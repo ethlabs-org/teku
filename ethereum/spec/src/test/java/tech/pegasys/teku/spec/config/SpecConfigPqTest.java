@@ -43,6 +43,7 @@ class SpecConfigPqTest {
     assertThat(config.getMaxAttesterSlashingSignaturesPerBlock()).isEqualTo(128);
     assertThat(config.getMaxOrbitAttestationSignaturesPerBlock()).isEqualTo(128);
     assertThat(config.getMaxAttesterSlashingsIzar()).isEqualTo(64);
+    assertThat(config.getMaxPendingDepositsPerEpochIzar()).isEqualTo(128);
     assertValuesSharedByThePresets(config);
   }
 
@@ -57,6 +58,7 @@ class SpecConfigPqTest {
     assertThat(config.getMaxAttesterSlashingSignaturesPerBlock()).isEqualTo(64);
     assertThat(config.getMaxOrbitAttestationSignaturesPerBlock()).isEqualTo(16);
     assertThat(config.getMaxAttesterSlashingsIzar()).isEqualTo(32);
+    assertThat(config.getMaxPendingDepositsPerEpochIzar()).isEqualTo(32);
     assertValuesSharedByThePresets(config);
   }
 

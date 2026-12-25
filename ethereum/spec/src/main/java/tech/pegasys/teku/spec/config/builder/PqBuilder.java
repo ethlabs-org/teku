@@ -37,6 +37,7 @@ public class PqBuilder extends BaseForkBuilder
   private Integer maxAttestationSignaturesPerBlock;
   private Integer maxAttesterSlashingSignaturesPerBlock;
   private Integer maxAttesterSlashingsIzar;
+  private Integer maxPendingDepositsPerEpochIzar;
   private UInt64 maxEffectiveBalanceIzar;
   private Integer unregisteredValidatorWithdrawabilityDelay;
   private Integer coreSize;
@@ -63,6 +64,7 @@ public class PqBuilder extends BaseForkBuilder
             maxAttestationSignaturesPerBlock,
             maxAttesterSlashingSignaturesPerBlock,
             maxAttesterSlashingsIzar,
+            maxPendingDepositsPerEpochIzar,
             maxEffectiveBalanceIzar,
             unregisteredValidatorWithdrawabilityDelay,
             coreSize,
@@ -120,6 +122,12 @@ public class PqBuilder extends BaseForkBuilder
   public PqBuilder maxAttesterSlashingsIzar(final Integer maxAttesterSlashingsIzar) {
     checkNotNull(maxAttesterSlashingsIzar);
     this.maxAttesterSlashingsIzar = maxAttesterSlashingsIzar;
+    return this;
+  }
+
+  public PqBuilder maxPendingDepositsPerEpochIzar(final Integer maxPendingDepositsPerEpochIzar) {
+    checkNotNull(maxPendingDepositsPerEpochIzar);
+    this.maxPendingDepositsPerEpochIzar = maxPendingDepositsPerEpochIzar;
     return this;
   }
 
@@ -191,6 +199,7 @@ public class PqBuilder extends BaseForkBuilder
     constants.put("maxAttestationSignaturesPerBlock", maxAttestationSignaturesPerBlock);
     constants.put("maxAttesterSlashingSignaturesPerBlock", maxAttesterSlashingSignaturesPerBlock);
     constants.put("maxAttesterSlashingsIzar", maxAttesterSlashingsIzar);
+    constants.put("maxPendingDepositsPerEpochIzar", maxPendingDepositsPerEpochIzar);
     constants.put("maxEffectiveBalanceIzar", maxEffectiveBalanceIzar);
     constants.put(
         "unregisteredValidatorWithdrawabilityDelay", unregisteredValidatorWithdrawabilityDelay);
