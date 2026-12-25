@@ -15,26 +15,36 @@ package tech.pegasys.teku.spec.logic.versions.pq.execution;
 
 import static tech.pegasys.teku.spec.config.SpecConfig.FAR_FUTURE_EPOCH;
 import static tech.pegasys.teku.spec.config.SpecConfigElectra.FULL_EXIT_REQUEST_AMOUNT;
+import static tech.pegasys.teku.spec.constants.PqConstants.XMSS_DEPOSIT_PREFIX;
+import static tech.pegasys.teku.spec.constants.PqConstants.XMSS_PUBKEY_SIZE;
 
+import java.nio.ByteOrder;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
+import org.apache.tuweni.bytes.Bytes;
+import org.apache.tuweni.bytes.Bytes32;
 import org.apache.tuweni.bytes.Bytes48;
 import tech.pegasys.teku.bls.BLSPublicKey;
 import tech.pegasys.teku.infrastructure.bytes.Bytes20;
 import tech.pegasys.teku.infrastructure.ssz.primitive.SszUInt64;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.config.SpecConfigPq;
+import tech.pegasys.teku.spec.constants.WithdrawalPrefixes;
 import tech.pegasys.teku.spec.datastructures.execution.versions.electra.ConsolidationRequest;
 import tech.pegasys.teku.spec.datastructures.execution.versions.electra.DepositRequest;
 import tech.pegasys.teku.spec.datastructures.execution.versions.electra.WithdrawalRequest;
 import tech.pegasys.teku.spec.datastructures.execution.versions.gloas.BuilderDepositRequest;
 import tech.pegasys.teku.spec.datastructures.execution.versions.gloas.BuilderExitRequest;
+import tech.pegasys.teku.spec.datastructures.execution.versions.heze.ValidatorPqRegistrationRequest;
 import tech.pegasys.teku.spec.datastructures.state.Validator;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconState;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.MutableBeaconState;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.versions.pq.MutableBeaconStatePq;
 import tech.pegasys.teku.spec.datastructures.state.versions.electra.PendingConsolidation;
+import tech.pegasys.teku.spec.datastructures.state.versions.electra.PendingDeposit;
 import tech.pegasys.teku.spec.datastructures.state.versions.gloas.Builder;
 import tech.pegasys.teku.spec.logic.common.helpers.BeaconStateMutators.ValidatorExitContext;
 import tech.pegasys.teku.spec.logic.versions.gloas.execution.ExecutionRequestsProcessorGloas;
@@ -44,6 +54,7 @@ import tech.pegasys.teku.spec.logic.versions.pq.helpers.BeaconStateMutatorsPq;
 import tech.pegasys.teku.spec.logic.versions.pq.helpers.MiscHelpersPq;
 import tech.pegasys.teku.spec.logic.versions.pq.helpers.PredicatesPq;
 import tech.pegasys.teku.spec.schemas.SchemaDefinitionsPq;
+import tech.pegasys.teku.xmss.XmssPublicKey;
 
 /**
  * Izar's execution requests (EIP-8148, EIP-8530, EIP-8531). A request names a validator or builder
@@ -266,6 +277,77 @@ public class ExecutionRequestsProcessorPq extends ExecutionRequestsProcessorGloa
   @Override
   public void processBuilderDepositRequests(
       final MutableBeaconState state, final List<BuilderDepositRequest> builderDepositRequests) {}
+
+  /** process_validator_pq_registration_request: a late registration of an exited validator. */
+  @Override
+  public void processValidatorPqRegistrationRequests(
+      final MutableBeaconState state, final List<ValidatorPqRegistrationRequest> requests) {
+    if (requests.isEmpty()) {
+      return;
+    }
+    final MutableBeaconStatePq statePq = MutableBeaconStatePq.required(state);
+    final Set<Bytes48> pendingDepositPubkeys = new HashSet<>();
+    for (final PendingDeposit deposit : statePq.getPendingDeposits()) {
+      pendingDepositPubkeys.add(deposit.getPublicKeyBytes());
+    }
+    final UInt64 increment = specConfigPq.getEffectiveBalanceIncrement();
+    for (final ValidatorPqRegistrationRequest request : requests) {
+      final Bytes pqData = request.getPqData();
+      if (pqData.slice(0, Bytes32.SIZE).isZero()) {
+        continue;
+      }
+      // Only unregistered validators have a legacy public key
+      final Optional<Integer> maybeIndex =
+          beaconStateAccessorsPq.getValidatorIndex(
+              state,
+              MiscHelpersPq.computeLegacyXmssPubkey(
+                  request.getValidatorPubkey().toBytesCompressed()));
+      if (maybeIndex.isEmpty()) {
+        continue;
+      }
+      final int index = maybeIndex.get();
+      final Validator validator = state.getValidators().get(index);
+      if (!isExecutionAddress(validator, request.getSourceAddress()) || validator.isSlashed()) {
+        continue;
+      }
+      final UInt64 balance = state.getBalances().getElement(index);
+      if (balance.isLessThan(specConfigPq.getMinActivationBalance())) {
+        continue;
+      }
+      // The sweep could otherwise withdraw stake without delay
+      if (UInt64.valueOf(request.getSweepThreshold())
+          .times(increment)
+          .isLessThan(validator.getEffectiveBalance())) {
+        continue;
+      }
+      // Validators must have different public keys
+      final XmssPublicKey xmssPubkey = XmssPublicKey.fromBytes(pqData.slice(0, XMSS_PUBKEY_SIZE));
+      if (beaconStateAccessorsPq.getValidatorIndex(state, xmssPubkey).isPresent()) {
+        continue;
+      }
+      final Bytes48 depositPubkey =
+          Bytes48.wrap(Bytes.concatenate(XMSS_DEPOSIT_PREFIX, xmssPubkey.toBytes()));
+      if (!pendingDepositPubkeys.add(depositPubkey)) {
+        continue;
+      }
+      beaconStateMutatorsPq.decreaseBalance(state, index, balance);
+      statePq
+          .getPendingDeposits()
+          .append(
+              beaconStateMutatorsPq.createPendingDeposit(
+                  depositPubkey,
+                  Bytes32.wrap(
+                      Bytes.concatenate(
+                          WithdrawalPrefixes.COMPOUNDING_WITHDRAWAL_PREFIX,
+                          Bytes.ofUnsignedShort(
+                              request.getSweepThreshold(), ByteOrder.LITTLE_ENDIAN),
+                          Bytes.wrap(new byte[9]),
+                          validator.getExecutionAddress().getWrappedBytes())),
+                  balance,
+                  Bytes.concatenate(pqData.slice(XMSS_PUBKEY_SIZE), Bytes.wrap(new byte[56])),
+                  state.getSlot()));
+    }
+  }
 
   // process_builder_exit_request
   @Override

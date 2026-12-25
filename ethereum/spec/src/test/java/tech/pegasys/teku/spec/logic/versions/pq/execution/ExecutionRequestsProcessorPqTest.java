@@ -34,8 +34,12 @@ import tech.pegasys.teku.spec.constants.WithdrawalPrefixes;
 import tech.pegasys.teku.spec.datastructures.execution.versions.electra.ConsolidationRequest;
 import tech.pegasys.teku.spec.datastructures.execution.versions.electra.DepositRequest;
 import tech.pegasys.teku.spec.datastructures.execution.versions.gloas.BuilderDepositRequest;
+import tech.pegasys.teku.spec.datastructures.execution.versions.heze.ValidatorPqRegistrationRequest;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconState;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.versions.pq.BeaconStatePq;
+import tech.pegasys.teku.spec.datastructures.state.versions.electra.PendingDeposit;
+import tech.pegasys.teku.spec.datastructures.state.versions.pq.ValidatorPq;
+import tech.pegasys.teku.spec.logic.versions.pq.helpers.MiscHelpersPq;
 import tech.pegasys.teku.spec.schemas.SchemaDefinitionsPq;
 import tech.pegasys.teku.spec.util.pq.PqTestGenesis;
 import tech.pegasys.teku.spec.util.pq.PqTestKeys;
@@ -125,6 +129,55 @@ class ExecutionRequestsProcessorPqTest {
                                 Bytes.concatenate(XMSS_DEPOSIT_PREFIX, key(0).toBytes()))))));
 
     assertThat(post.getBuilders()).isEqualTo(genesis.getBuilders());
+  }
+
+  @Test
+  void aRegistrationIgnoredForItsThresholdLeavesItsKeyFree() {
+    final BLSPublicKey blsPubkey = PqTestKeys.getBlsPublicKey(0);
+    final ValidatorPq validator = (ValidatorPq) genesis.getValidators().get(0);
+    final BeaconState withLegacyKey =
+        genesis.updated(
+            state ->
+                state
+                    .getValidators()
+                    .set(
+                        0,
+                        new ValidatorPq(
+                            0,
+                            MiscHelpersPq.computeLegacyXmssPubkey(blsPubkey.toBytesCompressed()),
+                            validator.getVrfRoot(),
+                            validator.getExecutionAddress(),
+                            validator.getMaxEffectiveBalance(),
+                            validator.getEffectiveBalance(),
+                            false,
+                            validator.getActivationEligibilityEpoch(),
+                            validator.getActivationEpoch(),
+                            validator.getExitEpoch(),
+                            validator.getWithdrawableEpoch())));
+    // From its bytes, so that no cache holds the old key
+    final BeaconState legacy = SPEC.deserializeBeaconState(withLegacyKey.sszSerialize());
+    final Bytes pqData = Bytes.repeat((byte) 0x33, 80);
+    // Unset, then below the effective balance, then above it
+    final List<ValidatorPqRegistrationRequest> requests =
+        List.of(0, 31, 40).stream()
+            .map(
+                threshold ->
+                    SchemaDefinitionsPq.required(izar.getSchemaDefinitions())
+                        .getValidatorPqRegistrationRequestSchema()
+                        .create(PqTestGenesis.getExecutionAddress(0), blsPubkey, pqData, threshold))
+            .toList();
+    final BeaconStatePq post =
+        BeaconStatePq.required(
+            legacy.updated(
+                state -> processor.processValidatorPqRegistrationRequests(state, requests)));
+
+    assertThat(post.getBalances().getElement(0)).isEqualTo(UInt64.ZERO);
+    assertThat(post.getPendingDeposits()).hasSize(1);
+    final PendingDeposit deposit = post.getPendingDeposits().get(0);
+    assertThat(deposit.getPublicKeyBytes())
+        .isEqualTo(Bytes48.wrap(Bytes.concatenate(XMSS_DEPOSIT_PREFIX, pqData.slice(0, 40))));
+    assertThat(deposit.getWithdrawalCredentials().slice(1, 2)).isEqualTo(Bytes.of(40, 0));
+    assertThat(deposit.getAmount()).isEqualTo(eth(32));
   }
 
   private BuilderDepositRequest builderDeposit(final Bytes pubkey) {

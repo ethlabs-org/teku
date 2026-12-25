@@ -126,6 +126,8 @@ public class BlockProcessorPq extends BlockProcessorGloas {
         state, requests.getWithdrawals(), validatorExitContextSupplier);
     executionRequestsProcessorPq.processConsolidationRequests(state, requests.getConsolidations());
     executionRequestsProcessorPq.processBuilderExitRequests(state, requests.getBuilderExits());
+    executionRequestsProcessorPq.processValidatorPqRegistrationRequests(
+        state, requests.getValidatorPqRegistrations());
   }
 
   // process_block
