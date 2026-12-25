@@ -17,9 +17,7 @@ import static tech.pegasys.teku.spec.config.SpecConfig.FAR_FUTURE_EPOCH;
 import static tech.pegasys.teku.spec.constants.PqConstants.LEGACY_DEPOSIT_PUBKEY_DOMAIN;
 import static tech.pegasys.teku.spec.constants.PqConstants.LEGACY_VRF_ROOT_DOMAIN;
 import static tech.pegasys.teku.spec.constants.PqConstants.LEGACY_XMSS_PUBKEY_DOMAIN;
-import static tech.pegasys.teku.spec.constants.PqConstants.VRF_NODE_SIZE;
 import static tech.pegasys.teku.spec.constants.PqConstants.XMSS_DEPOSIT_PREFIX;
-import static tech.pegasys.teku.spec.logic.versions.pq.helpers.PredicatesPq.isLegacyPubkey;
 
 import java.nio.ByteOrder;
 import java.util.List;
@@ -36,7 +34,6 @@ import tech.pegasys.teku.spec.config.SpecConfigPq;
 import tech.pegasys.teku.spec.config.builder.SpecConfigBuilder;
 import tech.pegasys.teku.spec.constants.PqConstants;
 import tech.pegasys.teku.spec.datastructures.state.Validator;
-import tech.pegasys.teku.spec.datastructures.state.versions.electra.PendingDeposit;
 import tech.pegasys.teku.spec.datastructures.state.versions.pq.ValidatorPq;
 import tech.pegasys.teku.spec.logic.common.helpers.MiscHelpers;
 import tech.pegasys.teku.spec.logic.versions.gloas.helpers.MiscHelpersGloas;
@@ -150,20 +147,6 @@ public class MiscHelpersPq extends MiscHelpersGloas {
     return keccak256To40(pubkey, LEGACY_VRF_ROOT_DOMAIN);
   }
 
-  /**
-   * compute_deposit_pubkey: the XMSS key that a deposit naming {@code pubkey} with {@code
-   * withdrawalCredentials} is for. A legacy key is bound to the withdrawal credentials, so an
-   * earlier deposit with other credentials cannot take it.
-   */
-  public static XmssPublicKey computeDepositPubkey(
-      final Bytes pubkey, final Bytes32 withdrawalCredentials) {
-    if (isLegacyPubkey(pubkey)) {
-      return XmssPublicKey.fromBytes(
-          keccak256To40(pubkey, withdrawalCredentials, LEGACY_DEPOSIT_PUBKEY_DOMAIN));
-    }
-    return XmssPublicKey.fromBytes(pubkey.slice(XMSS_DEPOSIT_PREFIX.size()));
-  }
-
   /** The key process_legacy_deposits derives from a BLS key and withdrawal credentials. */
   public static XmssPublicKey computeLegacyDepositPubkey(
       final Bytes pubkey, final Bytes32 withdrawalCredentials) {
@@ -187,15 +170,6 @@ public class MiscHelpersPq extends MiscHelpersGloas {
    */
   public static Bytes48 computeRequestPubkey(final XmssPublicKey pubkey) {
     return Bytes48.wrap(Bytes.concatenate(XMSS_DEPOSIT_PREFIX, pubkey.toBytes()));
-  }
-
-  /** compute_deposit_vrf_root: the VRF root of the validator that {@code deposit} creates. */
-  public static Bytes computeDepositVrfRoot(final PendingDeposit deposit) {
-    final Bytes pubkey = deposit.getPublicKeyBytes();
-    if (isLegacyPubkey(pubkey)) {
-      return computeLegacyVrfRoot(pubkey);
-    }
-    return deposit.getSignatureBytes().slice(0, VRF_NODE_SIZE);
   }
 
   /** SUBNETS_PER_NODE_IZAR (compute_subscribed_subnets) */

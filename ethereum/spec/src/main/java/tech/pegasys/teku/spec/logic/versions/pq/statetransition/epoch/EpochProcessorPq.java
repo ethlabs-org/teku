@@ -13,12 +13,13 @@
 
 package tech.pegasys.teku.spec.logic.versions.pq.statetransition.epoch;
 
-import java.util.Optional;
+import static tech.pegasys.teku.spec.constants.PqConstants.VRF_NODE_SIZE;
+
 import java.util.function.Function;
+import tech.pegasys.teku.infrastructure.ssz.SszList;
 import tech.pegasys.teku.infrastructure.time.TimeProvider;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.config.SpecConfigPq;
-import tech.pegasys.teku.spec.constants.WithdrawalPrefixes;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconState;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.MutableBeaconState;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.versions.pq.BeaconStatePq;
@@ -34,14 +35,12 @@ import tech.pegasys.teku.spec.logic.versions.gloas.statetransition.epoch.EpochPr
 import tech.pegasys.teku.spec.logic.versions.pq.helpers.BeaconStateAccessorsPq;
 import tech.pegasys.teku.spec.logic.versions.pq.helpers.BeaconStateMutatorsPq;
 import tech.pegasys.teku.spec.logic.versions.pq.helpers.MiscHelpersPq;
-import tech.pegasys.teku.spec.logic.versions.pq.helpers.PredicatesPq;
 import tech.pegasys.teku.spec.schemas.SchemaDefinitionsPq;
-import tech.pegasys.teku.xmss.XmssPublicKey;
 
 /**
  * PQ's process_epoch. It extends Gloas's rather than Teku's Heze, whose deposit rule PQ replaces.
  * The attesting sets drive justification, rewards and inactivity through {@link
- * ValidatorStatusFactoryPq}. Deposits name XMSS keys, or BLS keys whose validators exit at once. PQ
+ * ValidatorStatusFactoryPq}. Pending deposits are late registrations, each creating a validator. PQ
  * has no eth1 data votes and no sync committees.
  */
 public class EpochProcessorPq extends EpochProcessorGloas {
@@ -49,6 +48,7 @@ public class EpochProcessorPq extends EpochProcessorGloas {
   private final MiscHelpersPq miscHelpersPq;
   private final BeaconStateAccessorsPq beaconStateAccessorsPq;
   private final BeaconStateMutatorsPq beaconStateMutatorsPq;
+  private final SchemaDefinitionsPq schemaDefinitionsPq;
   private final AttestingSets attestingSets;
 
   public EpochProcessorPq(
@@ -75,6 +75,7 @@ public class EpochProcessorPq extends EpochProcessorGloas {
     this.miscHelpersPq = miscHelpers;
     this.beaconStateAccessorsPq = beaconStateAccessors;
     this.beaconStateMutatorsPq = beaconStateMutators;
+    this.schemaDefinitionsPq = schemaDefinitions;
     this.attestingSets =
         new AttestingSets(specConfig, miscHelpers, beaconStateAccessors, schemaDefinitions);
   }
@@ -124,53 +125,39 @@ public class EpochProcessorPq extends EpochProcessorGloas {
     attestingSets.processAttestingSetUpdate(MutableBeaconStatePq.required(state));
   }
 
-  /** process_pending_deposits looks a deposit's validator up by compute_deposit_pubkey. */
+  /** process_pending_deposits: each finalized late registration creates a validator. */
   @Override
-  protected Optional<Integer> getPendingDepositValidatorIndex(
-      final BeaconState state, final PendingDeposit deposit) {
-    return beaconStateAccessorsPq.getValidatorIndex(
-        state,
-        MiscHelpersPq.computeDepositPubkey(
-            deposit.getPublicKeyBytes(), deposit.getWithdrawalCredentials()));
+  public void processPendingDeposits(final MutableBeaconState state) {
+    final MutableBeaconStatePq statePq = MutableBeaconStatePq.required(state);
+    final UInt64 finalizedSlot =
+        miscHelpers.computeStartSlotAtEpoch(statePq.getFinalizedCheckpoint().getEpoch());
+    final SszList<PendingDeposit> pendingDeposits = statePq.getPendingDeposits();
+    int nextDepositIndex = 0;
+    for (final PendingDeposit deposit : pendingDeposits) {
+      if (deposit.getSlot().isGreaterThan(finalizedSlot)
+          || nextDepositIndex >= specConfigPq.getMaxPendingDepositsPerEpochIzar()) {
+        break;
+      }
+      applyPendingDeposits(state, deposit);
+      nextDepositIndex++;
+    }
+    if (nextDepositIndex > 0) {
+      statePq.setPendingDeposits(
+          schemaDefinitionsPq
+              .getPendingDepositsSchema()
+              .createFromElements(
+                  pendingDeposits.asList().subList(nextDepositIndex, pendingDeposits.size())));
+    }
   }
 
-  /**
-   * apply_pending_deposit: a deposit tops up the validator with its key, or adds a validator unless
-   * its credentials are BLS. A new validator with a legacy key exits at once, without consuming
-   * exit churn. The deposit's signature is not checked.
-   */
+  /** apply_pending_deposit: creates the validator of a late registration. */
   @Override
   public void applyPendingDeposits(final MutableBeaconState state, final PendingDeposit deposit) {
-    final XmssPublicKey pubkey =
-        MiscHelpersPq.computeDepositPubkey(
-            deposit.getPublicKeyBytes(), deposit.getWithdrawalCredentials());
-    final Optional<Integer> validatorIndex =
-        beaconStateAccessorsPq.getValidatorIndex(state, pubkey);
-    if (validatorIndex.isPresent()) {
-      beaconStateMutators.increaseBalance(state, validatorIndex.get(), deposit.getAmount());
-      return;
-    }
-    if (deposit.getWithdrawalCredentials().get(0) == WithdrawalPrefixes.BLS_WITHDRAWAL_BYTE) {
-      return;
-    }
-    final int index = state.getValidators().size();
     beaconStateMutatorsPq.addValidatorToRegistry(
         state,
-        pubkey,
-        MiscHelpersPq.computeDepositVrfRoot(deposit),
+        MiscHelpersPq.computeRequestXmssPubkey(deposit.getPublicKeyBytes()),
+        deposit.getSignatureBytes().slice(0, VRF_NODE_SIZE),
         deposit.getWithdrawalCredentials(),
         deposit.getAmount());
-    if (PredicatesPq.isLegacyPubkey(deposit.getPublicKeyBytes())) {
-      final UInt64 epoch = beaconStateAccessors.getCurrentEpoch(state);
-      state
-          .getValidators()
-          .update(
-              index,
-              validator ->
-                  validator
-                      .withExitEpoch(epoch)
-                      .withWithdrawableEpoch(
-                          epoch.plus(specConfigPq.getMinValidatorWithdrawabilityDelay())));
-    }
   }
 }
