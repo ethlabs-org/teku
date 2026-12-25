@@ -86,7 +86,7 @@ public class ValidatorIndexProvider {
                             addPqValidators(knownValidators)
                                 .thenAccept(
                                     allKnownValidators -> {
-                                      updateValidatorIndices(allKnownValidators);
+                                      updateValidatorIndices(publicKeys, allKnownValidators);
                                       firstSuccessfulRequest.complete(null);
                                     }))
                     .orElseGet(
@@ -144,9 +144,24 @@ public class ValidatorIndexProvider {
             });
   }
 
-  private void updateValidatorIndices(final Map<BLSPublicKey, Integer> knownValidators) {
+  private void updateValidatorIndices(
+      final Set<BLSPublicKey> lookedUp, final Map<BLSPublicKey, Integer> knownValidators) {
     final Map<BLSPublicKey, Integer> newIndices = new HashMap<>();
     final AtomicBoolean correctedIndex = new AtomicBoolean(false);
+    // An index the beacon node no longer reports came from a branch it has left
+    lookedUp.stream()
+        .filter(publicKey -> !knownValidators.containsKey(publicKey))
+        .forEach(
+            publicKey -> {
+              final Integer previousIndex = validatorIndicesByPublicKey.remove(publicKey);
+              if (previousIndex != null) {
+                correctedIndex.set(true);
+                LOG.warn(
+                    "Validator {} is no longer at index {} for the beacon node, dropped the index",
+                    publicKey,
+                    previousIndex);
+              }
+            });
     knownValidators.forEach(
         (publicKey, index) -> {
           final Integer previousIndex = validatorIndicesByPublicKey.put(publicKey, index);

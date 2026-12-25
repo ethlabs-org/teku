@@ -244,6 +244,47 @@ class ValidatorIndexProviderTest {
     verify(validatorTimingChannel).onValidatorsAdded();
   }
 
+  // An index seen only on an abandoned branch is dropped, and a late one is found
+  @Test
+  void shouldDropAnIndexTheBeaconNodeNoLongerReportsAndFindTheLateOne() {
+    final BLSPublicKey key2 = dataStructureUtil.randomPublicKey();
+    final XmssPublicKey xmssKey2 = dataStructureUtil.randomXmssPublicKey();
+    final XmssSigner xmssSigner = mock(XmssSigner.class);
+    when(xmssSigner.getPublicKey()).thenReturn(xmssKey2);
+    final OwnedValidators validators = ownedValidatorsWithKeys(key1);
+    validators.addValidator(
+        new Validator(
+            key2,
+            NO_OP_SIGNER,
+            Optional::empty,
+            true,
+            Optional.of(new PqValidatorKeys(xmssSigner, null))));
+    final ValidatorIndexProvider provider =
+        new ValidatorIndexProvider(
+            validators, validatorApiChannel, asyncRunner, validatorTimingChannel);
+    when(validatorApiChannel.getValidatorIndices(validators.getPublicKeys()))
+        .thenReturn(SafeFuture.completedFuture(Optional.of(Map.of(key1, 1))));
+    // Known on the first head, unknown on the next, then back at a new index
+    when(validatorApiChannel.getValidatorIndicesByXmssKey(Set.of(xmssKey2)))
+        .thenReturn(SafeFuture.completedFuture(Optional.of(Map.of(xmssKey2, 7))))
+        .thenReturn(SafeFuture.completedFuture(Optional.of(Map.of())))
+        .thenReturn(SafeFuture.completedFuture(Optional.of(Map.of(xmssKey2, 70))));
+
+    provider.lookupValidators();
+    assertThat(provider.getValidatorIndices().getImmediately())
+        .containsExactlyInAnyOrderElementsOf(IntArrayList.of(1, 7));
+
+    provider.lookupValidators();
+    assertThat(provider.getValidatorIndices().getImmediately()).containsExactly(1);
+    assertThat(provider.getPublicKey(7)).isEmpty();
+    verify(validatorTimingChannel).onValidatorsAdded();
+
+    provider.lookupValidators();
+    assertThat(provider.getValidatorIndices().getImmediately())
+        .containsExactlyInAnyOrderElementsOf(IntArrayList.of(1, 70));
+    assertThat(provider.getPublicKey(70)).contains(key2);
+  }
+
   @Test
   void shouldWaitForFirstSuccessfulRequestBeforeLookingUpValidatorIndices() {
     final ValidatorIndexProvider provider =
