@@ -133,6 +133,19 @@ class MiscHelpersPqTest {
         .isEqualTo(LEGACY_VRF_ROOT);
   }
 
+  // The key process_legacy_deposits derives is bound to the withdrawal credentials
+  @Test
+  void legacyDepositPubkeyBindsTheKeyToItsCredentials() {
+    assertThat(MiscHelpersPq.computeLegacyDepositPubkey(BLS_PUBKEY, Bytes32.ZERO))
+        .isEqualTo(
+            XmssPublicKey.fromHexString(
+                "0x2f5c617117d9030110fd58dbfef00be7a1c848b7a981160ce3163012b0e389800000000000000000"));
+    assertThat(MiscHelpersPq.computeLegacyDepositPubkey(BLS_PUBKEY, CREDENTIALS))
+        .isEqualTo(
+            XmssPublicKey.fromHexString(
+                "0xfa4e3c19a743dc41b5b281d2140dd720bec1190c67ee4a228dc7ab385d6b8e650000000000000000"));
+  }
+
   // compute_balance_weighted_selection against the executable spec, which draws by balances up to
   // MAX_EFFECTIVE_BALANCE_IZAR
   @Test

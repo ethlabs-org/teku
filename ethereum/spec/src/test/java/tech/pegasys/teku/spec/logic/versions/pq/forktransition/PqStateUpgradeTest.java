@@ -140,7 +140,7 @@ class PqStateUpgradeTest {
   }
 
   @Test
-  void pendingDepositsNameTheXmssKeyOfTheirValidator() {
+  void pendingDepositsAreAppliedAndTheQueueIsLeftEmpty() {
     final Bytes48 newLegacyKey =
         new MockStartValidatorKeyPairFactory()
             .generateKeyPairs(VALIDATOR_COUNT, VALIDATOR_COUNT + 1)
@@ -155,19 +155,48 @@ class PqStateUpgradeTest {
               for (int index = 0; index < VALIDATOR_COUNT; index++) {
                 register(state, index, index, 0, UInt64.ZERO);
               }
+              state.setDepositBalanceToConsume(ETH);
               state
                   .getPendingDeposits()
                   .appendAll(
                       List.of(
-                          pendingDeposit(KEYS.get(2).getPublicKey().toBytesCompressed()),
-                          pendingDeposit(newLegacyKey),
-                          pendingDeposit(xmssKey)));
+                          pendingDeposit(KEYS.get(2).getPublicKey().toBytesCompressed(), 1, 0),
+                          pendingDeposit(newLegacyKey, 20, 0),
+                          pendingDeposit(xmssKey, 2, 0),
+                          pendingDeposit(newLegacyKey, 13, 0),
+                          // Other credentials derive another key
+                          pendingDeposit(newLegacyKey, 3, 1),
+                          // BLS credentials cannot be refunded
+                          pendingDeposit(newLegacyKey, 5, Bytes32.wrap(new byte[32]))));
             });
 
-    assertThat(post.getPendingDeposits().stream().map(PendingDeposit::getPublicKeyBytes))
-        .containsExactly(
-            Bytes48.wrap(Bytes.concatenate(XMSS_DEPOSIT_PREFIX, xmssPubkey(2).toBytes())),
-            newLegacyKey);
+    assertThat(post.getPendingDeposits()).isEmpty();
+    assertThat(post.getDepositBalanceToConsume()).isEqualTo(UInt64.ZERO);
+    assertThat(post.getBalances().getElement(2)).isEqualTo(ETH.times(33));
+    assertThat(post.getValidators().size()).isEqualTo(VALIDATOR_COUNT + 3);
+    assertThat(post.getBalances().size()).isEqualTo(VALIDATOR_COUNT + 3);
+    assertThat(post.getInactivityScores().size()).isEqualTo(VALIDATOR_COUNT + 3);
+    assertThat(post.getCurrentEpochParticipation().size()).isEqualTo(VALIDATOR_COUNT + 3);
+    final UInt64 withdrawableEpoch = IZAR_EPOCH.plus(config.getMinValidatorWithdrawabilityDelay());
+    final List<Bytes> depositKeys = List.of(newLegacyKey, xmssKey, newLegacyKey);
+    final List<Integer> credentials = List.of(0, 0, 1);
+    final List<Integer> balances = List.of(33, 2, 3);
+    for (int i = 0; i < 3; i++) {
+      final Validator created = post.getValidators().get(VALIDATOR_COUNT + i);
+      assertThat(created.getXmssPublicKey())
+          .isEqualTo(
+              MiscHelpersPq.computeLegacyDepositPubkey(
+                  depositKeys.get(i), compoundingCredentials(credentials.get(i))));
+      assertThat(created.getVrfRoot())
+          .isEqualTo(MiscHelpersPq.computeLegacyVrfRoot(depositKeys.get(i)));
+      assertThat(created.getExitEpoch()).isEqualTo(IZAR_EPOCH);
+      assertThat(created.getWithdrawableEpoch()).isEqualTo(withdrawableEpoch);
+      assertThat(post.getBalances().getElement(VALIDATOR_COUNT + i))
+          .isEqualTo(ETH.times(balances.get(i)));
+    }
+    // The effective balance counts the top-up
+    assertThat(post.getValidators().get(VALIDATOR_COUNT).getEffectiveBalance())
+        .isEqualTo(ETH.times(33));
   }
 
   @Test
@@ -392,13 +421,19 @@ class PqStateUpgradeTest {
             SszUInt64.of(UInt64.valueOf(100)));
   }
 
-  private PendingDeposit pendingDeposit(final Bytes48 pubkey) {
+  private PendingDeposit pendingDeposit(
+      final Bytes48 pubkey, final int eth, final int credentialsIndex) {
+    return pendingDeposit(pubkey, eth, compoundingCredentials(credentialsIndex));
+  }
+
+  private PendingDeposit pendingDeposit(
+      final Bytes48 pubkey, final int eth, final Bytes32 credentials) {
     return hezeSchemas
         .getPendingDepositSchema()
         .create(
             new SszPublicKey(pubkey),
-            SszBytes32.of(compoundingCredentials(0)),
-            SszUInt64.of(ETH),
+            SszBytes32.of(credentials),
+            SszUInt64.of(ETH.times(eth)),
             new SszSignature(BLSSignature.empty()),
             SszUInt64.of(UInt64.ZERO));
   }

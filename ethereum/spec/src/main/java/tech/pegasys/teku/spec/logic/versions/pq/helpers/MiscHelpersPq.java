@@ -164,6 +164,13 @@ public class MiscHelpersPq extends MiscHelpersGloas {
     return XmssPublicKey.fromBytes(pubkey.slice(XMSS_DEPOSIT_PREFIX.size()));
   }
 
+  /** The key process_legacy_deposits derives from a BLS key and withdrawal credentials. */
+  public static XmssPublicKey computeLegacyDepositPubkey(
+      final Bytes pubkey, final Bytes32 withdrawalCredentials) {
+    return XmssPublicKey.fromBytes(
+        keccak256To40(pubkey, withdrawalCredentials, LEGACY_DEPOSIT_PUBKEY_DOMAIN));
+  }
+
   // keccak256(data) + Bytes8()
   private static Bytes keccak256To40(final Bytes... data) {
     return Bytes.concatenate(Hash.keccak256(Bytes.concatenate(data)), KECCAK_PADDING);
