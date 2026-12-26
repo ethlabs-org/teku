@@ -310,6 +310,11 @@ public class ExecutionRequestsProcessorPq extends ExecutionRequestsProcessorGloa
       if (!isExecutionAddress(validator, request.getSourceAddress()) || validator.isSlashed()) {
         continue;
       }
+      if (beaconStateAccessorsPq
+          .getCurrentEpoch(state)
+          .isGreaterThanOrEqualTo(validator.getWithdrawableEpoch())) {
+        continue;
+      }
       final UInt64 balance = state.getBalances().getElement(index);
       if (balance.isLessThan(specConfigPq.getMinActivationBalance())) {
         continue;
