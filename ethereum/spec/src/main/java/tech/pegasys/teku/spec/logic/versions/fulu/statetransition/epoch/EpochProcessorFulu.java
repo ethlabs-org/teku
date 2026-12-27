@@ -71,6 +71,19 @@ public class EpochProcessorFulu extends EpochProcessorElectra {
   /** process_proposer_lookahead */
   @Override
   public void processProposerLookahead(final MutableBeaconState state) {
+    updateProposerLookahead(
+        state,
+        stateAccessorsFulu.getBeaconProposerIndices(
+            state,
+            beaconStateAccessors
+                .getCurrentEpoch(state)
+                .plus(specConfig.getMinSeedLookahead())
+                .plus(1)));
+  }
+
+  /** Drops the proposers of the first epoch and appends those of the new last epoch. */
+  protected void updateProposerLookahead(
+      final MutableBeaconState state, final List<Integer> lastEpochProposers) {
     final MutableBeaconStateFulu stateFulu = MutableBeaconStateFulu.required(state);
 
     // Shift out proposers in the first epoch
@@ -82,16 +95,7 @@ public class EpochProcessorFulu extends EpochProcessorElectra {
 
     // Fill in the last epoch with new proposer indices
     final List<UInt64> lastEpochProposerIndices =
-        stateAccessorsFulu
-            .getBeaconProposerIndices(
-                stateFulu,
-                beaconStateAccessors
-                    .getCurrentEpoch(stateFulu)
-                    .plus(specConfig.getMinSeedLookahead())
-                    .plus(1))
-            .stream()
-            .map(UInt64::valueOf)
-            .toList();
+        lastEpochProposers.stream().map(UInt64::valueOf).toList();
 
     final List<UInt64> proposerLookahead = new ArrayList<>(proposerIndicesToShiftOut);
     proposerLookahead.addAll(lastEpochProposerIndices);

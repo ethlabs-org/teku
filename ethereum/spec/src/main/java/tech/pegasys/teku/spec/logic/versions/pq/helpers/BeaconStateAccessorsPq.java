@@ -212,9 +212,14 @@ public class BeaconStateAccessorsPq extends BeaconStateAccessorsGloas {
   /** get_beacon_proposer_indices: proposers are drawn from all attesting candidates. */
   @Override
   public List<Integer> getBeaconProposerIndices(final BeaconState state, final UInt64 epoch) {
+    return getBeaconProposerIndices(state, epoch, getAttestingCandidates(state, epoch));
+  }
+
+  /** The proposers of {@code epoch}, whose attesting candidates are {@code candidates}. */
+  public List<Integer> getBeaconProposerIndices(
+      final BeaconState state, final UInt64 epoch, final IntList candidates) {
     final Bytes32 seed = getSeed(state, epoch, Domain.BEACON_PROPOSER);
-    return miscHelpers.computeProposerIndices(
-        state, epoch, seed, getAttestingCandidates(state, epoch));
+    return miscHelpers.computeProposerIndices(state, epoch, seed, candidates);
   }
 
   /**

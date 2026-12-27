@@ -143,7 +143,11 @@ class AttestingSetsTest {
   }
 
   private BeaconStatePq update(final BeaconStatePq state) {
-    return state.updatedPq(attestingSets::processAttestingSetUpdate);
+    return state.updatedPq(
+        mutable ->
+            attestingSets.processAttestingSetUpdate(
+                mutable,
+                accessors.getAttestingCandidates(mutable, attestingSets.getUpdateEpoch(mutable))));
   }
 
   private void assertAttestingSet(

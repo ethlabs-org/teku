@@ -30,6 +30,7 @@ import tech.pegasys.teku.spec.config.SpecConfig;
 import tech.pegasys.teku.spec.config.SpecConfigPq;
 import tech.pegasys.teku.spec.constants.Domain;
 import tech.pegasys.teku.spec.datastructures.state.Validator;
+import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconState;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.versions.pq.MutableBeaconStatePq;
 import tech.pegasys.teku.spec.datastructures.state.versions.pq.AttestingSetSchema;
 import tech.pegasys.teku.spec.logic.versions.pq.helpers.BeaconStateAccessorsPq;
@@ -58,21 +59,26 @@ public class AttestingSets {
     this.attestingSetSchema = schemaDefinitions.getAttestingSetSchema();
   }
 
-  /** process_attesting_set_update: fix the attesting set of the epoch after next. */
-  public void processAttestingSetUpdate(final MutableBeaconStatePq state) {
-    final UInt64 epoch =
-        beaconStateAccessors.getCurrentEpoch(state).plus(specConfig.getMinSeedLookahead() + 1);
-    final IntList core = computeCoreIndicesAndUpdateChurn(state, epoch);
+  /** The epoch whose attesting set the epoch processing of {@code state} fixes. */
+  public UInt64 getUpdateEpoch(final BeaconState state) {
+    return beaconStateAccessors.getCurrentEpoch(state).plus(specConfig.getMinSeedLookahead() + 1);
+  }
+
+  /**
+   * process_attesting_set_update: fix the attesting set of the epoch after next, whose attesting
+   * candidates are {@code candidates}.
+   */
+  public void processAttestingSetUpdate(
+      final MutableBeaconStatePq state, final IntList candidates) {
+    final UInt64 epoch = getUpdateEpoch(state);
+    final IntList core = computeCoreIndicesAndUpdateChurn(state, epoch, candidates);
     final IntSet coreIndices = new IntOpenHashSet(core);
     final IntList orbitCandidates = new IntArrayList();
-    beaconStateAccessors
-        .getAttestingCandidates(state, epoch)
-        .forEach(
-            index -> {
-              if (!coreIndices.contains(index)) {
-                orbitCandidates.add(index);
-              }
-            });
+    for (final int index : candidates) {
+      if (!coreIndices.contains(index)) {
+        orbitCandidates.add(index);
+      }
+    }
     state
         .getAttestingSets()
         .set(
@@ -97,7 +103,7 @@ public class AttestingSets {
    * carried balance is left as it is.
    */
   public IntList computeCoreIndicesAndUpdateChurn(
-      final MutableBeaconStatePq state, final UInt64 epoch) {
+      final MutableBeaconStatePq state, final UInt64 epoch, final IntList candidates) {
     final SszList<Validator> validators = state.getValidators();
     final IntList previousCore = new IntArrayList();
     beaconStateAccessors
@@ -123,7 +129,6 @@ public class AttestingSets {
         state.getCoreEntryBalance().plus(beaconStateAccessors.getCoreEntryChurnLimit(state));
 
     // The target core is the top of the core and the non-exiting candidates
-    final IntList candidates = beaconStateAccessors.getAttestingCandidates(state, epoch);
     final IntFunction<CoreRank> ranks = beaconStateAccessors.getCoreRanks(state, epoch);
     final IntSet eligible = new IntOpenHashSet(core);
     for (final int index : candidates) {
