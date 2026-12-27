@@ -125,10 +125,33 @@ public class AttestingSets {
     // The target core is the top of the core and the non-exiting candidates
     final IntList candidates = beaconStateAccessors.getAttestingCandidates(state, epoch);
     final IntFunction<CoreRank> ranks = beaconStateAccessors.getCoreRanks(state, epoch);
-    final IntSet eligible = new IntOpenHashSet(core);
+    final long increment = specConfig.getEffectiveBalanceIncrement().longValue();
+    final int[] counts = new int[(int) (specConfig.getMaxEffectiveBalanceIzar().longValue() / increment) + 1];
+    final int[] buckets = new int[candidates.size()];
+    for (final int index : core) {
+      counts[(int) (validators.get(index).getEffectiveBalance().longValue() / increment)]++;
+    }
+    int position = 0;
     for (final int index : candidates) {
-      if (validators.get(index).getExitEpoch().equals(FAR_FUTURE_EPOCH)) {
-        eligible.add(index);
+      final Validator validator = validators.get(index);
+      if (!core.contains(index) && validator.getExitEpoch().equals(FAR_FUTURE_EPOCH)) {
+        final int bucket = (int) (validator.getEffectiveBalance().longValue() / increment);
+        counts[bucket]++;
+        buckets[position++] = bucket;
+      } else {
+        buckets[position++] = -1;
+      }
+    }
+    // Keep every tie at the last seat. Churn also needs the rank of every incumbent.
+    int cutoff = counts.length;
+    int remaining = specConfig.getCoreSize();
+    while (cutoff > 0 && remaining > 0) {
+      remaining -= counts[--cutoff];
+    }
+    final IntSet eligible = new IntOpenHashSet(core);
+    for (int i = 0; i < buckets.length; i++) {
+      if (buckets[i] >= cutoff) {
+        eligible.add(candidates.getInt(i));
       }
     }
     final int[] target = sortByRank(eligible, ranks);
