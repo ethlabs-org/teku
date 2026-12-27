@@ -142,15 +142,20 @@ public abstract class AbstractEpochProcessor implements EpochProcessor {
     processHistoricalSummariesUpdate(state);
     processParticipationUpdates(state);
     processSyncCommitteeUpdates(state);
-    processProposerLookahead(state);
-    // Fixes the committees of the epoch after next, which the PTC window reads
-    processAttestingSetUpdate(state);
+    processLookahead(state);
     processPtcWindow(state);
 
     if (beaconStateAccessors.isInactivityLeak(state)) {
       loggerThrottler.invoke(
           timeProvider.getTimeInSeconds(), (log) -> log.info("Beacon chain is in inactivity leak"));
     }
+  }
+
+  /** Draws the proposers and, from PQ on, the attesting set of the epoch after next. */
+  protected void processLookahead(final MutableBeaconState state) {
+    processProposerLookahead(state);
+    // Fixes the committees of the epoch after next, which the PTC window reads
+    processAttestingSetUpdate(state);
   }
 
   @VisibleForTesting

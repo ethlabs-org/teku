@@ -15,6 +15,7 @@ package tech.pegasys.teku.spec.logic.versions.pq.statetransition.epoch;
 
 import static tech.pegasys.teku.spec.constants.PqConstants.VRF_NODE_SIZE;
 
+import it.unimi.dsi.fastutil.ints.IntList;
 import java.util.function.Function;
 import tech.pegasys.teku.infrastructure.ssz.SszList;
 import tech.pegasys.teku.infrastructure.time.TimeProvider;
@@ -120,9 +121,21 @@ public class EpochProcessorPq extends EpochProcessorGloas {
   @Override
   public void processSyncCommitteeUpdates(final MutableBeaconState state) {}
 
+  /** The proposers, the core and the orbit of an epoch are drawn from the same candidates. */
+  @Override
+  protected void processLookahead(final MutableBeaconState state) {
+    final UInt64 epoch = attestingSets.getUpdateEpoch(state);
+    final IntList candidates = beaconStateAccessorsPq.getAttestingCandidates(state, epoch);
+    updateProposerLookahead(
+        state, beaconStateAccessorsPq.getBeaconProposerIndices(state, epoch, candidates));
+    attestingSets.processAttestingSetUpdate(MutableBeaconStatePq.required(state), candidates);
+  }
+
   @Override
   public void processAttestingSetUpdate(final MutableBeaconState state) {
-    attestingSets.processAttestingSetUpdate(MutableBeaconStatePq.required(state));
+    attestingSets.processAttestingSetUpdate(
+        MutableBeaconStatePq.required(state),
+        beaconStateAccessorsPq.getAttestingCandidates(state, attestingSets.getUpdateEpoch(state)));
   }
 
   /** process_pending_deposits: each finalized late registration creates a validator. */
