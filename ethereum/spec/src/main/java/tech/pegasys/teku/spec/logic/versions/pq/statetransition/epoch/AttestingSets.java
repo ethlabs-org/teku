@@ -126,7 +126,8 @@ public class AttestingSets {
     final IntList candidates = beaconStateAccessors.getAttestingCandidates(state, epoch);
     final IntFunction<CoreRank> ranks = beaconStateAccessors.getCoreRanks(state, epoch);
     final long increment = specConfig.getEffectiveBalanceIncrement().longValue();
-    final int[] counts = new int[(int) (specConfig.getMaxEffectiveBalanceIzar().longValue() / increment) + 1];
+    final int[] counts =
+        new int[(int) (specConfig.getMaxEffectiveBalanceIzar().longValue() / increment) + 1];
     final int[] buckets = new int[candidates.size()];
     for (final int index : core) {
       counts[(int) (validators.get(index).getEffectiveBalance().longValue() / increment)]++;
