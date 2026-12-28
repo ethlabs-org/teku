@@ -15,26 +15,39 @@ package tech.pegasys.teku.spec.logic.versions.pq.statetransition.epoch;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static tech.pegasys.teku.spec.config.SpecConfig.FAR_FUTURE_EPOCH;
+import static tech.pegasys.teku.spec.constants.PqConstants.XMSS_DEPOSIT_PREFIX;
 
+import java.math.BigInteger;
 import java.util.List;
 import java.util.stream.IntStream;
 import org.apache.tuweni.bytes.Bytes;
 import org.apache.tuweni.bytes.Bytes32;
+import org.apache.tuweni.bytes.Bytes48;
 import org.junit.jupiter.api.Test;
+import tech.pegasys.teku.bls.BLSSignature;
 import tech.pegasys.teku.ethereum.execution.types.Eth1Address;
 import tech.pegasys.teku.infrastructure.crypto.Hash;
+import tech.pegasys.teku.infrastructure.ssz.SszMutableList;
 import tech.pegasys.teku.infrastructure.ssz.primitive.SszByte;
+import tech.pegasys.teku.infrastructure.ssz.primitive.SszBytes32;
+import tech.pegasys.teku.infrastructure.ssz.primitive.SszUInt64;
 import tech.pegasys.teku.infrastructure.time.StubTimeProvider;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.Spec;
 import tech.pegasys.teku.spec.SpecMilestone;
 import tech.pegasys.teku.spec.TestSpecFactory;
 import tech.pegasys.teku.spec.config.SpecConfigPq;
+import tech.pegasys.teku.spec.constants.WithdrawalPrefixes;
+import tech.pegasys.teku.spec.datastructures.state.Validator;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconState;
+import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconStateCache;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.versions.pq.BeaconStatePq;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.versions.pq.BeaconStateSchemaPq;
+import tech.pegasys.teku.spec.datastructures.state.versions.electra.PendingDeposit;
 import tech.pegasys.teku.spec.datastructures.state.versions.pq.AttestingSet;
 import tech.pegasys.teku.spec.datastructures.state.versions.pq.ValidatorPq;
+import tech.pegasys.teku.spec.datastructures.type.SszPublicKey;
+import tech.pegasys.teku.spec.datastructures.type.SszSignature;
 import tech.pegasys.teku.spec.logic.common.helpers.MathHelpers;
 import tech.pegasys.teku.spec.logic.common.statetransition.epoch.RewardAndPenaltyDeltas;
 import tech.pegasys.teku.spec.logic.common.statetransition.epoch.status.ValidatorStatuses;
@@ -56,6 +69,7 @@ import tech.pegasys.teku.xmss.XmssPublicKey;
 class EpochProcessorPqTest {
   private static final long ETH = 1_000_000_000L;
   private static final int VALIDATOR_COUNT = 64;
+  private static final int TOPPED_UP = 22;
 
   private final Spec spec =
       TestSpecFactory.createMinimalPq(
@@ -196,6 +210,152 @@ class EpochProcessorPqTest {
         .isEqualTo(root("0x5522130f36ec293dcb315594f7e5650d652da017461929e326e16e3075c8795b"));
     assertThat(updateRegistry(leak).hashTreeRoot())
         .isEqualTo(root("0x5ae7e06fb7719460ad10098bf966f451cb90b3c9c8737d37d906b410fa9ed3b7"));
+  }
+
+  @Test
+  void theNextEpochsBaseRewardIsCachedFromItsOwnStake() throws Exception {
+    final UInt64 epoch = accessors.getCurrentEpoch(leak);
+    final UInt64 next = epoch.plus(1);
+    final BeaconStatePq before =
+        leak.updatedPq(
+            mutable -> {
+              final SszMutableList<Validator> validators = mutable.getValidators();
+              // Enter and leave at the next epoch, and one epoch after it
+              validators.update(12, validator -> validator.withActivationEpoch(next));
+              validators.update(13, validator -> validator.withExitEpoch(next));
+              validators.update(14, validator -> validator.withActivationEpoch(next.plus(1)));
+              validators.update(15, validator -> validator.withExitEpoch(next.plus(1)));
+              // Slashed in this epoch: active until its exit
+              validators.update(
+                  16, validator -> validator.withSlashed(true).withExitEpoch(epoch.plus(5)));
+              // Effective balances that go up and down
+              mutable.getBalances().setElement(17, UInt64.valueOf(2_000 * ETH));
+              mutable.getBalances().setElement(18, UInt64.valueOf(20 * ETH));
+              // Ejected and activated by the registry updates of this transition
+              validators.update(
+                  19, validator -> validator.withEffectiveBalance(config.getEjectionBalance()));
+              validators.update(
+                  21,
+                  validator ->
+                      validator
+                          .withActivationEligibilityEpoch(UInt64.ZERO)
+                          .withActivationEpoch(FAR_FUTURE_EPOCH));
+              // Deposits that this transition applies: one creates a validator, one tops up
+              mutable.getPendingDeposits().append(pendingDeposit(0xBB));
+              mutable.getPendingDeposits().append(pendingDeposit(TOPPED_UP + 1));
+            });
+
+    final BeaconState after = epochProcessor.processEpoch(before);
+
+    assertThat(after.getValidators().get(19).getExitEpoch())
+        .isGreaterThan(next)
+        .isNotEqualTo(FAR_FUTURE_EPOCH);
+    assertThat(after.getValidators().get(21).getActivationEpoch())
+        .isGreaterThan(next)
+        .isNotEqualTo(FAR_FUTURE_EPOCH);
+    assertThat(after.getValidators().size()).isEqualTo(VALIDATOR_COUNT + 1);
+    assertThat(after.getValidators().get(TOPPED_UP).getEffectiveBalance())
+        .isGreaterThan(before.getValidators().get(TOPPED_UP).getEffectiveBalance());
+    final UInt64 expected = baseRewardPerIncrement(after, next);
+    assertThat(
+            BeaconStateCache.getTransitionCaches(after).getBaseRewardPerIncrement().getCached(next))
+        .contains(expected);
+    // The stake before the transition and the stake of the ending epoch give other rewards
+    assertThat(baseRewardPerIncrement(before, next)).isNotEqualTo(expected);
+    assertThat(baseRewardPerIncrement(after, epoch)).isNotEqualTo(expected);
+    assertThat(BeaconStateCache.getTransitionCaches(before).getBaseRewardPerIncrement().size())
+        .isZero();
+  }
+
+  @Test
+  void theBaseRewardUsesTheStakeOfTheOwnBranch() throws Exception {
+    // From one ancestor, branches where a validator loses and gains balance; the branch without a
+    // change continues last, after the others filled their caches
+    final BeaconStatePq ancestor = nextEpoch(leak);
+    final BeaconStatePq drained = nextEpoch(withBalance(ancestor, 1, 17));
+    final BeaconStatePq topped = nextEpoch(withBalance(ancestor, 1, 2_000));
+    final BeaconStatePq sibling = nextEpoch(ancestor);
+    for (final BeaconStatePq state : List.of(ancestor, drained, topped, sibling)) {
+      final UInt64 stateEpoch = accessors.getCurrentEpoch(state);
+      assertThat(
+              BeaconStateCache.getTransitionCaches(state)
+                  .getBaseRewardPerIncrement()
+                  .getCached(stateEpoch))
+          .contains(baseRewardPerIncrement(state, stateEpoch));
+      assertBaseRewardOfOwnStake(state);
+      assertBaseRewardOfOwnStake(nextEpoch(state));
+    }
+    final UInt64 epoch = accessors.getCurrentEpoch(sibling);
+    assertThat(baseRewardPerIncrement(drained, epoch))
+        .isGreaterThan(baseRewardPerIncrement(sibling, epoch));
+    assertThat(baseRewardPerIncrement(topped, epoch))
+        .isLessThan(baseRewardPerIncrement(sibling, epoch));
+
+    // A slashing keeps the epoch's stake and counts from the next epochs
+    BeaconStatePq state =
+        BeaconStatePq.required(
+            sibling.updated(
+                mutable ->
+                    spec.forMilestone(SpecMilestone.IZAR)
+                        .beaconStateMutators()
+                        .slashValidator(mutable, 1, () -> null)));
+    final UInt64 exitEpoch = state.getValidators().get(1).getExitEpoch();
+    assertThat(exitEpoch).isNotEqualTo(FAR_FUTURE_EPOCH);
+    assertBaseRewardOfOwnStake(state);
+    while (accessors.getCurrentEpoch(state).isLessThan(exitEpoch)) {
+      state = nextEpoch(state);
+      assertBaseRewardOfOwnStake(state);
+    }
+  }
+
+  private void assertBaseRewardOfOwnStake(final BeaconStatePq state) {
+    assertThat(accessors.getBaseRewardPerIncrement(state))
+        .isEqualTo(baseRewardPerIncrement(state, accessors.getCurrentEpoch(state)));
+  }
+
+  private BeaconStatePq nextEpoch(final BeaconStatePq state) throws Exception {
+    return BeaconStatePq.required(
+        spec.processSlots(
+            state, miscHelpers.computeStartSlotAtEpoch(accessors.getCurrentEpoch(state).plus(1))));
+  }
+
+  private static BeaconStatePq withBalance(
+      final BeaconStatePq state, final int index, final long eth) {
+    return state.updatedPq(
+        mutable -> mutable.getBalances().setElement(index, UInt64.valueOf(eth * ETH)));
+  }
+
+  /** A deposit of 32 ETH for the key of 40 bytes {@code keyByte}. */
+  private PendingDeposit pendingDeposit(final int keyByte) {
+    return schemaDefinitions
+        .getPendingDepositSchema()
+        .create(
+            new SszPublicKey(
+                Bytes48.wrap(
+                    Bytes.concatenate(XMSS_DEPOSIT_PREFIX, Bytes.repeat((byte) keyByte, 40)))),
+            SszBytes32.of(
+                Bytes32.wrap(
+                    Bytes.concatenate(
+                        WithdrawalPrefixes.COMPOUNDING_WITHDRAWAL_PREFIX,
+                        Bytes.wrap(new byte[11]),
+                        Bytes.repeat((byte) 0xCC, 20)))),
+            SszUInt64.of(UInt64.valueOf(32 * ETH)),
+            new SszSignature(BLSSignature.empty()),
+            SszUInt64.of(UInt64.ZERO));
+  }
+
+  /** The base reward per increment at {@code epoch}, from the validators of {@code state} alone. */
+  private UInt64 baseRewardPerIncrement(final BeaconState state, final UInt64 epoch) {
+    final long stake =
+        state.getValidators().stream()
+            .filter(
+                validator ->
+                    validator.getActivationEpoch().isLessThanOrEqualTo(epoch)
+                        && epoch.isLessThan(validator.getExitEpoch()))
+            .mapToLong(validator -> validator.getEffectiveBalance().longValue())
+            .sum();
+    return UInt64.valueOf(
+        ETH * config.getBaseRewardFactor() / BigInteger.valueOf(stake).sqrt().longValueExact());
   }
 
   private void assertDeltas(

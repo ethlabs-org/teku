@@ -39,6 +39,7 @@ import tech.pegasys.teku.spec.datastructures.interop.GenesisStateBuilder;
 import tech.pegasys.teku.spec.datastructures.interop.MockStartValidatorKeyPairFactory;
 import tech.pegasys.teku.spec.datastructures.state.Validator;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconState;
+import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconStateCache;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.versions.heze.MutableBeaconStateHeze;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.versions.pq.BeaconStatePq;
 import tech.pegasys.teku.spec.datastructures.state.versions.electra.PendingConsolidation;
@@ -47,6 +48,7 @@ import tech.pegasys.teku.spec.datastructures.state.versions.electra.PendingParti
 import tech.pegasys.teku.spec.datastructures.state.versions.gloas.BuilderGloas;
 import tech.pegasys.teku.spec.datastructures.type.SszPublicKey;
 import tech.pegasys.teku.spec.datastructures.type.SszSignature;
+import tech.pegasys.teku.spec.logic.versions.pq.helpers.BeaconStateAccessorsPq;
 import tech.pegasys.teku.spec.logic.versions.pq.helpers.MiscHelpersPq;
 import tech.pegasys.teku.spec.networks.Eth2Network;
 import tech.pegasys.teku.spec.schemas.SchemaDefinitionsHeze;
@@ -323,6 +325,28 @@ class PqStateUpgradeTest {
         .isEqualTo(
             MiscHelpersPq.computeLegacyXmssPubkey(KEYS.get(1).getPublicKey().toBytesCompressed()));
     assertThat(post.getBuilders().get(1).getWithdrawableEpoch()).isEqualTo(IZAR_EPOCH);
+  }
+
+  @Test
+  void baseRewardOfTheUpgradeEpochUsesTheUpgradedStake() {
+    final BeaconStatePq post =
+        upgrade(
+            state -> {
+              for (int index = 0; index < VALIDATOR_COUNT - 2; index++) {
+                register(state, index, index, 0, UInt64.ZERO);
+              }
+              // What a Heze state may hold for the same epoch
+              BeaconStateCache.getTransitionCaches(state)
+                  .getBaseRewardPerIncrement()
+                  .invalidateWithNewValue(IZAR_EPOCH, UInt64.ONE);
+            });
+
+    // 14 validators of 32 ETH stay active; 669,328 is the integer square root of 448 ETH in Gwei
+    assertThat(
+            BeaconStateAccessorsPq.required(
+                    spec.forMilestone(SpecMilestone.IZAR).beaconStateAccessors())
+                .getBaseRewardPerIncrement(post))
+        .isEqualTo(ETH.times(config.getBaseRewardFactor()).dividedBy(669_328));
   }
 
   private BeaconStatePq upgrade(final Consumer<MutableBeaconStateHeze> preUpgrade) {

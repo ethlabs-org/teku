@@ -310,11 +310,14 @@ public class BeaconStateAccessorsPq extends BeaconStateAccessorsGloas {
         .getBaseRewardPerIncrement()
         .get(
             getCurrentEpoch(state),
-            __ ->
-                configPq
-                    .getEffectiveBalanceIncrement()
-                    .times(configPq.getBaseRewardFactor())
-                    .dividedBy(integerSquareRoot(getTotalActiveStake(state))));
+            __ -> computeBaseRewardPerIncrement(getTotalActiveStake(state)));
+  }
+
+  public UInt64 computeBaseRewardPerIncrement(final UInt64 totalActiveStake) {
+    return configPq
+        .getEffectiveBalanceIncrement()
+        .times(configPq.getBaseRewardFactor())
+        .dividedBy(integerSquareRoot(totalActiveStake));
   }
 
   /**

@@ -13,13 +13,17 @@
 
 package tech.pegasys.teku.spec.logic.versions.pq.statetransition.epoch;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
+import tech.pegasys.teku.infrastructure.ssz.SszList;
 import tech.pegasys.teku.infrastructure.time.TimeProvider;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.config.SpecConfigPq;
 import tech.pegasys.teku.spec.constants.WithdrawalPrefixes;
+import tech.pegasys.teku.spec.datastructures.state.Validator;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconState;
+import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconStateCache;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.MutableBeaconState;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.versions.pq.BeaconStatePq;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.versions.pq.MutableBeaconStatePq;
@@ -27,6 +31,7 @@ import tech.pegasys.teku.spec.datastructures.state.versions.electra.PendingDepos
 import tech.pegasys.teku.spec.logic.common.statetransition.epoch.RewardAndPenaltyDeltas;
 import tech.pegasys.teku.spec.logic.common.statetransition.epoch.RewardsAndPenaltiesCalculator;
 import tech.pegasys.teku.spec.logic.common.statetransition.epoch.status.TotalBalances;
+import tech.pegasys.teku.spec.logic.common.statetransition.epoch.status.ValidatorStatus;
 import tech.pegasys.teku.spec.logic.common.statetransition.epoch.status.ValidatorStatuses;
 import tech.pegasys.teku.spec.logic.common.util.BeaconStateUtil;
 import tech.pegasys.teku.spec.logic.common.util.ValidatorsUtil;
@@ -118,6 +123,32 @@ public class EpochProcessorPq extends EpochProcessorGloas {
   /** PQ has no sync committees. */
   @Override
   public void processSyncCommitteeUpdates(final MutableBeaconState state) {}
+
+  /**
+   * Also caches the next epoch's base reward, which its first block would otherwise sum from the
+   * whole registry. The stake is final here: no later step changes an effective balance, a new
+   * validator starts inactive, and an epoch transition changes which existing validators are active
+   * only from MAX_SEED_LOOKAHEAD epochs after the next.
+   */
+  @Override
+  public void processEffectiveBalanceUpdates(
+      final MutableBeaconState state, final List<ValidatorStatus> statuses) {
+    super.processEffectiveBalanceUpdates(state, statuses);
+    final SszList<Validator> validators = state.getValidators();
+    long stake = 0;
+    for (int index = 0; index < statuses.size(); index++) {
+      if (statuses.get(index).isActiveInNextEpoch()) {
+        stake = Math.addExact(stake, validators.get(index).getEffectiveBalance().longValue());
+      }
+    }
+    final UInt64 totalActiveStake =
+        UInt64.valueOf(stake).max(specConfigPq.getEffectiveBalanceIncrement());
+    BeaconStateCache.getTransitionCaches(state)
+        .getBaseRewardPerIncrement()
+        .invalidateWithNewValue(
+            beaconStateAccessorsPq.getCurrentEpoch(state).plus(1),
+            beaconStateAccessorsPq.computeBaseRewardPerIncrement(totalActiveStake));
+  }
 
   @Override
   public void processAttestingSetUpdate(final MutableBeaconState state) {
