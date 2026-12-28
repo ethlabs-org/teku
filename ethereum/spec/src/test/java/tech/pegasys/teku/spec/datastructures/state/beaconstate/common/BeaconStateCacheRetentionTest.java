@@ -24,8 +24,14 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
+import tech.pegasys.teku.infrastructure.ssz.SszList;
 import tech.pegasys.teku.infrastructure.ssz.cache.IntCache;
 import tech.pegasys.teku.infrastructure.ssz.cache.SoftRefIntCache;
+import tech.pegasys.teku.infrastructure.unsigned.UInt64;
+import tech.pegasys.teku.spec.TestSpecFactory;
+import tech.pegasys.teku.spec.datastructures.state.Validator;
+import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconState;
+import tech.pegasys.teku.spec.util.DataStructureUtil;
 
 class BeaconStateCacheRetentionTest {
 
@@ -50,5 +56,26 @@ class BeaconStateCacheRetentionTest {
     assertThat(second).isNotSameAs(first);
     assertThat(first.getCached(0)).isEmpty();
     assertThat(second.getCached(0)).isEmpty();
+  }
+
+  @Test
+  void shouldKeepCachedChildrenWhenAnotherStateIsDerived() {
+    final BeaconState state =
+        new DataStructureUtil(TestSpecFactory.createMinimalPhase0()).randomBeaconState();
+    final SszList<Validator> validators = state.getValidators();
+    final UInt64 slot = state.getSlot();
+
+    final BeaconState first = state.updated(mutable -> mutable.setSlot(slot.plus(1)));
+    final BeaconState second =
+        state.updated(
+            mutable -> mutable.getValidators().update(0, v -> v.withSlashed(!v.isSlashed())));
+
+    assertThat(state.getValidators()).isSameAs(validators);
+    assertThat(first.getValidators()).isSameAs(validators);
+    // What a derived state changes stays its own
+    assertThat(first.getSlot()).isEqualTo(slot.plus(1));
+    assertThat(second.getValidators().get(0).isSlashed())
+        .isNotEqualTo(validators.get(0).isSlashed());
+    assertThat(state.getSlot()).isEqualTo(slot);
   }
 }

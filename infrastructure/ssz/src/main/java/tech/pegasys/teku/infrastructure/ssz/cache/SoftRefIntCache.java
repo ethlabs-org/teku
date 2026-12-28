@@ -24,7 +24,9 @@ import javax.annotation.Nullable;
  * Keeps the delegate cache in a {@link SoftReference} to allow the cache to be GC'ed if the
  * application lacks of heap memory.
  *
- * <p>On {@link #copy()} or {@link #transfer()} also returns a {@link SoftRefIntCache} instance
+ * <p>{@link #copy()} also returns a {@link SoftRefIntCache} instance. {@link #transfer()} is a copy
+ * too, so a beacon state keeps its cached children when a new state is derived from it: several may
+ * be, such as by block production and by the import of the same block.
  */
 public class SoftRefIntCache<V> implements IntCache<V> {
 
@@ -63,11 +65,6 @@ public class SoftRefIntCache<V> implements IntCache<V> {
   @Override
   public IntCache<V> copy() {
     return new SoftRefIntCache<>(getDelegate().copy(), cacheCtor);
-  }
-
-  @Override
-  public IntCache<V> transfer() {
-    return new SoftRefIntCache<>(getDelegate().transfer(), cacheCtor);
   }
 
   @Override
