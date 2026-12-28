@@ -37,27 +37,22 @@ public class Eth1Address extends Bytes20 {
 
   public static final Eth1Address ZERO = new Eth1Address(ZERO_ADDRESS_STRING);
 
-  private final String encodedAddress;
-
   private Eth1Address(final String value) {
     super(Bytes.fromHexString(value));
     String valueWithPrefix = value;
     if (!value.startsWith("0x")) {
       valueWithPrefix = "0x" + value;
     }
-    this.encodedAddress = toChecksumAddress(valueWithPrefix);
     validate(valueWithPrefix);
   }
 
   private Eth1Address(final Bytes bytes) {
     super(bytes);
-    final String value = bytes.toHexString();
-    this.encodedAddress = toChecksumAddress(value);
-    validate(value);
   }
 
   private void validate(final String value) {
     if (isMixedCase(value.substring("0x".length()))) {
+      final String encodedAddress = toChecksumAddress(value);
       checkArgument(
           value.equals(encodedAddress),
           "Eth1Address fails checksum:\n got: %s\n exp: %s",
@@ -105,16 +100,16 @@ public class Eth1Address extends Bytes20 {
 
   @Override
   public String toString() {
-    return encodedAddress;
+    return toChecksumAddress(getWrappedBytes().toHexString());
   }
 
   @Override
   public String toHexString() {
-    return encodedAddress;
+    return toString();
   }
 
   @Override
   public String toUnprefixedHexString() {
-    return encodedAddress.substring(2);
+    return toString().substring(2);
   }
 }

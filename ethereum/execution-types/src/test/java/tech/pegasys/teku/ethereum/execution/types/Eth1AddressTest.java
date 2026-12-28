@@ -66,10 +66,14 @@ class Eth1AddressTest {
 
   @Test
   void eth1Address_shouldChecksumFromBytes() throws Exception {
-    assertThat(
-            Eth1Address.fromBytes(Bytes.fromHexString("0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed"))
-                .toHexString())
-        .isEqualTo("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed");
+    final Eth1Address address =
+        Eth1Address.fromBytes(Bytes.fromHexString("0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed"));
+    assertThat(address.toHexString()).isEqualTo("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed");
+    assertThat(address.toString()).isEqualTo("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed");
+    assertThat(address.toUnprefixedHexString())
+        .isEqualTo("5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed");
+    assertThat(address)
+        .isEqualTo(Eth1Address.fromHexString("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"));
   }
 
   @Test
