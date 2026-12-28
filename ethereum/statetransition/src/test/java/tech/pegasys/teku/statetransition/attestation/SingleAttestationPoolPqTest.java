@@ -163,7 +163,7 @@ class SingleAttestationPoolPqTest {
   }
 
   @Test
-  void ordersByThePriorityOfTheGuide() {
+  void ordersByAdditionalProposerReward() {
     // Block at slot 12 (epoch 1): slot 11 is the previous slot, slot 10 is still timely for the
     // source flag, slots 8 and 9 have their target in the current epoch, 5 and 6 in the previous
     final BeaconState state = stateAtSlot(spec, 12);
@@ -188,7 +188,7 @@ class SingleAttestationPoolPqTest {
 
     assertThat(ordered)
         .containsExactlyElementsOf(
-            concat(slot11FullVotes, List.of(slot11EmptyVote), slot10, slot5, slot6, slot8, slot9));
+            concat(slot11FullVotes, slot10, slot8, slot5, slot6, slot9, List.of(slot11EmptyVote)));
   }
 
   @Test
