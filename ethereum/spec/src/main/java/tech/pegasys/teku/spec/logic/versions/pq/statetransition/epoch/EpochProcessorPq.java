@@ -19,8 +19,10 @@ import java.util.function.Function;
 import tech.pegasys.teku.infrastructure.ssz.SszList;
 import tech.pegasys.teku.infrastructure.time.TimeProvider;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
+import tech.pegasys.teku.spec.config.SpecConfig;
 import tech.pegasys.teku.spec.config.SpecConfigPq;
 import tech.pegasys.teku.spec.constants.WithdrawalPrefixes;
+import tech.pegasys.teku.spec.datastructures.blocks.BlockCheckpoints;
 import tech.pegasys.teku.spec.datastructures.state.Validator;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconState;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconStateCache;
@@ -115,6 +117,22 @@ public class EpochProcessorPq extends EpochProcessorGloas {
   @Override
   public void initProgressiveTotalBalancesIfRequired(
       final BeaconState state, final TotalBalances totalBalances) {}
+
+  /** Fork choice needs this for every block, and only the core justifies, so it reads just that. */
+  @Override
+  public BlockCheckpoints calculateBlockCheckpoints(final BeaconState preState) {
+    final UInt64 currentEpoch = beaconStateAccessorsPq.getCurrentEpoch(preState);
+    if (currentEpoch.isLessThanOrEqualTo(SpecConfig.GENESIS_EPOCH.plus(1))) {
+      return super.calculateBlockCheckpoints(preState);
+    }
+    return calculateBlockCheckpoints(
+        preState,
+        currentEpoch,
+        beaconStateAccessorsPq.getTotalCoreBalance(preState),
+        beaconStateAccessorsPq.getCoreTargetBalance(preState, currentEpoch.minus(1)),
+        beaconStateAccessorsPq.getCoreTargetBalance(preState, currentEpoch),
+        __ -> {});
+  }
 
   /** PQ's state has no eth1 data votes. */
   @Override

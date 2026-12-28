@@ -33,9 +33,11 @@ import org.apache.tuweni.bytes.Bytes32;
 import tech.pegasys.teku.infrastructure.crypto.Hash;
 import tech.pegasys.teku.infrastructure.ssz.SszList;
 import tech.pegasys.teku.infrastructure.ssz.collections.SszUInt64List;
+import tech.pegasys.teku.infrastructure.ssz.primitive.SszByte;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.config.SpecConfigPq;
 import tech.pegasys.teku.spec.constants.Domain;
+import tech.pegasys.teku.spec.constants.ParticipationFlags;
 import tech.pegasys.teku.spec.datastructures.blocks.blockbody.versions.pq.BeaconBlockBodyPq;
 import tech.pegasys.teku.spec.datastructures.operations.Attestation;
 import tech.pegasys.teku.spec.datastructures.operations.AttesterSlashing;
@@ -180,6 +182,28 @@ public class BeaconStateAccessorsPq extends BeaconStateAccessorsGloas {
     return getTotalBalance(
         state,
         toIntStream(getAttestingSet(state, getCurrentEpoch(state)).getCore()).boxed().toList());
+  }
+
+  /**
+   * get_core_target_balance: the effective balance of the core of {@code epoch}, the previous or
+   * the current one, that voted for the target.
+   */
+  public UInt64 getCoreTargetBalance(final BeaconState state, final UInt64 epoch) {
+    final BeaconStatePq statePq = BeaconStatePq.required(state);
+    final SszList<SszByte> participation =
+        epoch.equals(getCurrentEpoch(state))
+            ? statePq.getCurrentEpochParticipation()
+            : statePq.getPreviousEpochParticipation();
+    final SszList<Validator> validators = state.getValidators();
+    return getTotalBalance(
+        state,
+        toIntStream(getAttestingSet(state, epoch).getCore())
+            .filter(
+                index ->
+                    !validators.get(index).isSlashed()
+                        && ParticipationFlags.isTimelyTarget(participation.get(index).get()))
+            .boxed()
+            .toList());
   }
 
   /**

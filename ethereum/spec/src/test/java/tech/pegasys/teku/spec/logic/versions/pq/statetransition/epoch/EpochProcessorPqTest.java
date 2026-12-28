@@ -18,7 +18,9 @@ import static tech.pegasys.teku.spec.config.SpecConfig.FAR_FUTURE_EPOCH;
 import static tech.pegasys.teku.spec.constants.PqConstants.XMSS_DEPOSIT_PREFIX;
 
 import java.math.BigInteger;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.IntStream;
 import org.apache.tuweni.bytes.Bytes;
 import org.apache.tuweni.bytes.Bytes32;
@@ -38,6 +40,8 @@ import tech.pegasys.teku.spec.SpecMilestone;
 import tech.pegasys.teku.spec.TestSpecFactory;
 import tech.pegasys.teku.spec.config.SpecConfigPq;
 import tech.pegasys.teku.spec.constants.WithdrawalPrefixes;
+import tech.pegasys.teku.spec.datastructures.blocks.BlockCheckpoints;
+import tech.pegasys.teku.spec.datastructures.state.Checkpoint;
 import tech.pegasys.teku.spec.datastructures.state.Validator;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconState;
 import tech.pegasys.teku.spec.datastructures.state.beaconstate.BeaconStateCache;
@@ -133,6 +137,42 @@ class EpochProcessorPqTest {
         (TotalBalancesPq) validatorStatusFactory.createValidatorStatuses(normal).getTotalBalances();
     assertThat(totals.getCurrentEpochCore()).isEqualTo(UInt64.valueOf(6_608L * ETH));
     assertThat(totals.getJustificationTotalBalance()).isEqualTo(totals.getCurrentEpochCore());
+  }
+
+  @Test
+  void blockCheckpointsAreThoseOfTheEpochTransition() throws Exception {
+    // Epoch 2 is justified, so it is finalized once two thirds of the core vote for epoch 3. Their
+    // number grows by one validator at a time
+    final Checkpoint justifiedBefore =
+        new Checkpoint(UInt64.valueOf(2), root("0x" + "22".repeat(32)));
+    final Set<Checkpoint> finalized = new HashSet<>();
+    for (int voters = 0; voters <= VALIDATOR_COUNT; voters++) {
+      final int count = voters;
+      final BeaconStatePq state =
+          normal.updatedPq(
+              mutable -> {
+                for (int i = 0; i < VALIDATOR_COUNT; i++) {
+                  mutable
+                      .getCurrentEpochParticipation()
+                      .set(i, SszByte.of(i < count ? 0b010 : 0b101));
+                  mutable
+                      .getPreviousEpochParticipation()
+                      .set(i, SszByte.of(i >= count ? 0b010 : 0b101));
+                }
+                mutable.getValidators().update(6, validator -> validator.withSlashed(true));
+                mutable.setCurrentJustifiedCheckpoint(justifiedBefore);
+                mutable.setJustificationBits(mutable.getJustificationBits().withBit(0));
+              });
+      final BlockCheckpoints checkpoints = epochProcessor.calculateBlockCheckpoints(state);
+      final BeaconState justified = justify(state);
+      assertThat(checkpoints.getUnrealizedJustifiedCheckpoint())
+          .isEqualTo(justified.getCurrentJustifiedCheckpoint());
+      assertThat(checkpoints.getUnrealizedFinalizedCheckpoint())
+          .isEqualTo(justified.getFinalizedCheckpoint());
+      finalized.add(checkpoints.getUnrealizedFinalizedCheckpoint());
+    }
+    assertThat(finalized)
+        .containsExactlyInAnyOrder(normal.getFinalizedCheckpoint(), justifiedBefore);
   }
 
   @Test

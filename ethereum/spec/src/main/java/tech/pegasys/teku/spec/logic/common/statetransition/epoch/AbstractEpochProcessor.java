@@ -218,7 +218,13 @@ public abstract class AbstractEpochProcessor implements EpochProcessor {
             .getTotalBalances(specConfig)
             .orElseGet(
                 () -> validatorStatusFactory.createValidatorStatuses(preState).getTotalBalances());
-    return calculateBlockCheckpoints(preState, currentEpoch, totalBalances, __ -> {});
+    return calculateBlockCheckpoints(
+        preState,
+        currentEpoch,
+        totalBalances.getJustificationTotalBalance(),
+        totalBalances.getPreviousEpochJustificationTargetAttesters(),
+        totalBalances.getCurrentEpochJustificationTargetAttesters(),
+        __ -> {});
   }
 
   /** Processes justification and finalization */
@@ -238,17 +244,13 @@ public abstract class AbstractEpochProcessor implements EpochProcessor {
     }
   }
 
-  private BlockCheckpoints calculateBlockCheckpoints(
+  protected BlockCheckpoints calculateBlockCheckpoints(
       final BeaconState state,
       final UInt64 currentEpoch,
-      final TotalBalances totalBalances,
+      final UInt64 totalActiveBalance,
+      final UInt64 previousEpochTargetBalance,
+      final UInt64 currentEpochTargetBalance,
       final Consumer<SszBitvector> modifiedJustificationBitsHandler) {
-    final UInt64 totalActiveBalance = totalBalances.getJustificationTotalBalance();
-    final UInt64 previousEpochTargetBalance =
-        totalBalances.getPreviousEpochJustificationTargetAttesters();
-    final UInt64 currentEpochTargetBalance =
-        totalBalances.getCurrentEpochJustificationTargetAttesters();
-
     final Checkpoint oldPreviousJustifiedCheckpoint = state.getPreviousJustifiedCheckpoint();
     final Checkpoint oldCurrentJustifiedCheckpoint = state.getCurrentJustifiedCheckpoint();
     final Checkpoint oldFinalizedCheckpoint = state.getFinalizedCheckpoint();
@@ -314,7 +316,13 @@ public abstract class AbstractEpochProcessor implements EpochProcessor {
       final UInt64 currentEpoch,
       final TotalBalances totalBalances) {
     final BlockCheckpoints unrealisedCheckpoints =
-        calculateBlockCheckpoints(state, currentEpoch, totalBalances, state::setJustificationBits);
+        calculateBlockCheckpoints(
+            state,
+            currentEpoch,
+            totalBalances.getJustificationTotalBalance(),
+            totalBalances.getPreviousEpochJustificationTargetAttesters(),
+            totalBalances.getCurrentEpochJustificationTargetAttesters(),
+            state::setJustificationBits);
     state.setPreviousJustifiedCheckpoint(state.getCurrentJustifiedCheckpoint());
     state.setCurrentJustifiedCheckpoint(unrealisedCheckpoints.getUnrealizedJustifiedCheckpoint());
     state.setFinalizedCheckpoint(unrealisedCheckpoints.getUnrealizedFinalizedCheckpoint());
