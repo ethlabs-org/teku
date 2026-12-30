@@ -992,16 +992,6 @@ public class DasSamplerBasicTest {
 
   @Test
   void onBlockImported_shouldReleaseBlockButFinishRemainingSamplingAfterEarlyCompletion() {
-    assertImportFinishesRemainingSampling(false);
-  }
-
-  @Test
-  void onExecutionPayloadImported_shouldFinishRemainingSamplingAfterEarlyCompletion() {
-    assertImportFinishesRemainingSampling(true);
-  }
-
-  private void assertImportFinishesRemainingSampling(final boolean payloadImport) {
-    final DasSamplerBasicImpl samplerToUse = payloadImport ? createGloasSampler() : sampler;
     final Set<UInt64> allColumns =
         IntStream.range(0, 128).mapToObj(UInt64::valueOf).collect(Collectors.toUnmodifiableSet());
     when(custodyGroupCountManager.getSamplingColumnIndices()).thenReturn(allColumns);
@@ -1012,13 +1002,12 @@ public class DasSamplerBasicTest {
             invocation ->
                 retrievals.computeIfAbsent(invocation.getArgument(0), __ -> new SafeFuture<>()));
     final SignedBeaconBlock block =
-        (payloadImport ? gloasDataStructureUtil : dataStructureUtil)
-            .randomSignedBeaconBlockWithCommitments(UInt64.ONE, 1);
-    samplerToUse.onNewBlock(block, Optional.of(RemoteOrigin.RPC));
+        dataStructureUtil.randomSignedBeaconBlockWithCommitments(UInt64.ONE, 1);
+    sampler.onNewBlock(block, Optional.of(RemoteOrigin.RPC));
     final DataColumnSamplingTracker tracker =
-        samplerToUse.getRecentlySampledColumnsByRoot().get(block.getRoot());
+        sampler.getRecentlySampledColumnsByRoot().get(block.getRoot());
     final SafeFuture<List<UInt64>> availability =
-        samplerToUse.checkDataAvailability(block.getSlot(), block.getRoot());
+        sampler.checkDataAvailability(block.getSlot(), block.getRoot());
     retrievals.forEach(
         (id, future) -> {
           if (id.columnIndex().isLessThan(UInt64.valueOf(64))) {
@@ -1028,13 +1017,9 @@ public class DasSamplerBasicTest {
     assertThat(availability.isCompletedNormally()).isTrue();
     assertThat(tracker.fullySampled()).isFalse();
 
-    if (payloadImport) {
-      samplerToUse.onExecutionPayloadImported(block.getSlotAndBlockRoot());
-    } else {
-      samplerToUse.onBlockImported(block);
-    }
+    sampler.onBlockImported(block);
 
-    assertThat(samplerToUse.getRecentlySampledColumnsByRoot()).doesNotContainKey(block.getRoot());
+    assertThat(sampler.getRecentlySampledColumnsByRoot()).doesNotContainKey(block.getRoot());
     assertThat(tracker.getBlock()).isEmpty();
     retrievals.forEach(
         (id, future) -> {
@@ -1045,6 +1030,35 @@ public class DasSamplerBasicTest {
         });
     assertThat(tracker.fullySampled()).isTrue();
     verify(custody, times(128)).onNewValidatedDataColumnSidecar(any(), eq(RemoteOrigin.RPC));
+  }
+
+  @Test
+  void checkDataAvailability_shouldNeedAllSampledColumnsFromGloas() {
+    final DasSamplerBasicImpl gloasSampler = createGloasSampler();
+    when(custodyGroupCountManager.getSamplingColumnIndices())
+        .thenReturn(
+            IntStream.range(0, 128)
+                .mapToObj(UInt64::valueOf)
+                .collect(Collectors.toUnmodifiableSet()));
+    when(retriever.retrieve(any())).thenReturn(new SafeFuture<>());
+    final SignedBeaconBlock block =
+        gloasDataStructureUtil.randomSignedBeaconBlockWithCommitments(UInt64.ONE, 1);
+    final SafeFuture<List<UInt64>> availability =
+        gloasSampler.checkDataAvailability(block.getSlot(), block.getRoot());
+
+    for (int i = 0; i < 127; i++) {
+      gloasSampler.onNewValidatedDataColumnSidecar(
+          new DataColumnSlotAndIdentifier(block.getSlot(), block.getRoot(), UInt64.valueOf(i)),
+          RemoteOrigin.GOSSIP);
+    }
+    assertThat(availability).isNotDone();
+    assertThat(gloasSampler.isDataAvailable(block)).isFalse();
+
+    gloasSampler.onNewValidatedDataColumnSidecar(
+        new DataColumnSlotAndIdentifier(block.getSlot(), block.getRoot(), UInt64.valueOf(127)),
+        RemoteOrigin.GOSSIP);
+    assertThat(availability).isCompleted();
+    assertThat(gloasSampler.isDataAvailable(block)).isTrue();
   }
 
   @Test

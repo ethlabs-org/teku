@@ -32,6 +32,7 @@ import java.time.Duration;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -158,6 +159,47 @@ public class DataColumnSidecarRecoveringCustodyTest {
 
     custody.onSlot(slot);
     assertThat(stubAsyncRunner.hasDelayedActions()).isFalse();
+  }
+
+  @Test
+  public void shouldOnlyStoreColumnsFromGloas() {
+    final Spec gloasSpec = TestSpecFactory.createMinimalGloas();
+    final DataStructureUtil gloasDataStructureUtil = new DataStructureUtil(0, gloasSpec);
+    final DataColumnSidecarRecoveringCustodyImpl custody =
+        new DataColumnSidecarRecoveringCustodyImpl(
+            delegate,
+            stubAsyncRunner,
+            gloasSpec,
+            dataColumnSidecarPublisher,
+            createCustodyGroupCountManager(
+                config.getNumberOfCustodyGroups(), config.getSamplesPerSlot()),
+            dataColumnSidecarGossipValidator,
+            config.getNumberOfColumns(),
+            config.getNumberOfCustodyGroups(),
+            __ -> Duration.ofSeconds(2),
+            stubMetricsSystem,
+            stubTimeProvider);
+    custody.onSyncingStatusChanged(true);
+    custody.onSlot(slot);
+    final SignedBeaconBlock block =
+        gloasDataStructureUtil.randomSignedBeaconBlockWithCommitments(slot, 1);
+    final List<DataColumnSidecar> sidecars =
+        columnIndices
+            .get()
+            .limit(100)
+            .map(i -> gloasDataStructureUtil.randomDataColumnSidecar(block, i))
+            .toList();
+
+    sidecars.forEach(
+        sidecar -> custody.onNewValidatedDataColumnSidecar(sidecar, RemoteOrigin.GOSSIP));
+    stubAsyncRunner.executeQueuedActions();
+    stubAsyncRunner.executeQueuedActions();
+
+    sidecars.forEach(
+        sidecar -> verify(delegate).onNewValidatedDataColumnSidecar(sidecar, RemoteOrigin.GOSSIP));
+    verifyNoMoreInteractions(delegate);
+    verifyNoInteractions(dataColumnSidecarPublisher);
+    assertThat(custody.getRecoveryTasks()).isEmpty();
   }
 
   @Test

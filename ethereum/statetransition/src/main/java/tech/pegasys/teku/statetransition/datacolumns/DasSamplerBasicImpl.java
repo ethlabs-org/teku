@@ -250,7 +250,9 @@ public class DasSamplerBasicImpl implements DasSamplerBasic, SlotEventsChannel {
             slot,
             blockRoot,
             custodyGroupCountManager,
+            // From Gloas on nothing is rebuilt from half of the columns, so every one is needed
             halfColumnsSamplingCompletionEnabled
+                    && spec.atSlot(slot).getMilestone().isLessThan(SpecMilestone.GLOAS)
                 ? Optional.of(
                     SpecConfigFulu.required(spec.atSlot(slot).getConfig()).getNumberOfColumns() / 2)
                 : Optional.empty());

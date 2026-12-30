@@ -137,6 +137,32 @@ public class SidecarRetrieverTest {
   }
 
   @Test
+  void shouldCancelInsteadOfRebuildingFromGloas() {
+    final Spec gloasSpec = TestSpecFactory.createMinimalGloas();
+    final SidecarRetriever gloasRetriever =
+        new SidecarRetriever(
+            delegateRetriever,
+            gloasSpec,
+            dbAccessor,
+            stubAsyncRunner,
+            RECOVERY_TIMEOUT,
+            RECOVERY_TIMEOUT.dividedBy(2),
+            CHECK_INTERVAL,
+            timeProvider,
+            columnCount,
+            custodyManager,
+            metricsSystem);
+    gloasRetriever.start();
+    when(custodyManager.getCustodyGroupCount()).thenReturn(128);
+    final SafeFuture<DataColumnSidecar> response =
+        gloasRetriever.retrieve(createId(blockResolver.addBlock(10, 10), 0));
+    timeProvider.advanceTimeBy(RECOVERY_TIMEOUT.dividedBy(2));
+    stubAsyncRunner.executeQueuedActions();
+    assertThat(response).isCompletedExceptionally();
+    assertThat(gloasRetriever.pendingRequestCount()).isZero();
+  }
+
+  @Test
   void canStopMoreThanOnce() {
     retriever.stop();
     assertThat(retriever.getPendingRequestsChecker()).isNull();

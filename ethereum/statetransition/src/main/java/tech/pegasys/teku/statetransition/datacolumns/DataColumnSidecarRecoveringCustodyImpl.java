@@ -359,6 +359,12 @@ public class DataColumnSidecarRecoveringCustodyImpl implements DataColumnSidecar
   @Override
   public SafeFuture<Void> onNewValidatedDataColumnSidecar(
       final DataColumnSidecar dataColumnSidecar, final RemoteOrigin remoteOrigin) {
+    if (spec.atSlot(dataColumnSidecar.getSlot())
+        .getMilestone()
+        .isGreaterThanOrEqualTo(SpecMilestone.GLOAS)) {
+      // Nothing is rebuilt from Gloas on
+      return delegate.onNewValidatedDataColumnSidecar(dataColumnSidecar, remoteOrigin);
+    }
     if (completedSlots.contains(dataColumnSidecar.getSlotAndBlockRoot())) {
       return SafeFuture.COMPLETE;
     }

@@ -32,6 +32,7 @@ import tech.pegasys.teku.infrastructure.metrics.TekuMetricCategory;
 import tech.pegasys.teku.infrastructure.time.TimeProvider;
 import tech.pegasys.teku.infrastructure.unsigned.UInt64;
 import tech.pegasys.teku.spec.Spec;
+import tech.pegasys.teku.spec.SpecMilestone;
 import tech.pegasys.teku.spec.datastructures.blobs.DataColumnSidecar;
 import tech.pegasys.teku.spec.datastructures.util.DataColumnSlotAndIdentifier;
 import tech.pegasys.teku.statetransition.blobs.RemoteOrigin;
@@ -200,8 +201,10 @@ public class SidecarRetriever implements DataColumnSidecarRetriever {
           if (!request.isFailedDownloading()) {
             return;
           }
+          // Nothing is rebuilt from Gloas on
           if (custodyGroupCountManager.getCustodyGroupCount()
-              >= numberOfColumnsRequiredToReconstruct) {
+                  >= numberOfColumnsRequiredToReconstruct
+              && spec.atSlot(columnId.slot()).getMilestone().isLessThan(SpecMilestone.GLOAS)) {
             final RebuildColumnsTask rebuildColumnsTask =
                 rebuildTasks.computeIfAbsent(
                     request.getBlockRoot(),
