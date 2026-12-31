@@ -685,7 +685,10 @@ public class DataColumnSidecarArchiveReconstructorImpl
     final UInt64 currentEpoch = spec.getCurrentEpoch(chainDataClient.getStore());
 
     final UInt64 pruningBoundaryEpoch =
-        finalizedEpoch.min(currentEpoch.minusMinZero(dataColumnSidecarExtensionRetentionEpochs));
+        finalizedEpoch
+            .min(currentEpoch.minusMinZero(dataColumnSidecarExtensionRetentionEpochs))
+            // From Gloas on every column is kept, because computed ones could be invalid
+            .min(spec.getGenesisSpecConfig().getGloasForkEpoch());
     if (pruningBoundaryEpoch.isZero()) {
       return;
     }

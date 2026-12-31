@@ -24,6 +24,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static tech.pegasys.teku.infrastructure.unsigned.UInt64.ZERO;
 
@@ -52,6 +53,7 @@ import tech.pegasys.teku.kzg.KZGProof;
 import tech.pegasys.teku.spec.Spec;
 import tech.pegasys.teku.spec.SpecMilestone;
 import tech.pegasys.teku.spec.TestSpecContext;
+import tech.pegasys.teku.spec.TestSpecFactory;
 import tech.pegasys.teku.spec.TestSpecInvocationContextProvider.SpecContext;
 import tech.pegasys.teku.spec.config.SpecConfigFulu;
 import tech.pegasys.teku.spec.datastructures.blobs.DataColumnSidecar;
@@ -1100,6 +1102,7 @@ public class DataColumnSidecarArchiveReconstructorImplTest {
 
   @TestTemplate
   public void shouldPruneWithCorrectBoundary() {
+    reconstructor = newReconstructor(TestSpecFactory.createMinimalFulu(), () -> true, 0);
     final UInt64 finalizedEpoch = UInt64.valueOf(10);
     when(chainDataClient.getStore()).thenReturn(store);
     when(store.getTimeSeconds()).thenReturn(UInt64.valueOf(10000));
@@ -1116,7 +1119,8 @@ public class DataColumnSidecarArchiveReconstructorImplTest {
   @TestTemplate
   public void shouldPruneWithRespectToRetentionEpochs() {
     final int retentionEpochs = 4;
-    reconstructor = newReconstructor(spec, () -> true, retentionEpochs);
+    reconstructor =
+        newReconstructor(TestSpecFactory.createMinimalFulu(), () -> true, retentionEpochs);
     when(chainDataClient.getStore()).thenReturn(store);
     when(store.getTimeSeconds()).thenReturn(UInt64.valueOf(10000));
     when(store.getGenesisTime()).thenReturn(ZERO);
@@ -1130,6 +1134,24 @@ public class DataColumnSidecarArchiveReconstructorImplTest {
     final UInt64 expectedLastPrunableSlot =
         spec.computeStartSlotAtEpoch(currentEpoch.minus(retentionEpochs)).minusMinZero(1);
     verify(sidecarArchivePrunableChannel).onSidecarArchivePrunableSlot(expectedLastPrunableSlot);
+  }
+
+  @TestTemplate
+  public void shouldNotArchiveColumnsOfGloasBlocks() {
+    final Spec forkSpec = TestSpecFactory.createMinimalWithGloasForkEpoch(UInt64.valueOf(5));
+    final DataColumnSidecarArchiveReconstructorImpl forkReconstructor =
+        newReconstructor(forkSpec, () -> true, 0);
+    when(store.getTimeSeconds()).thenReturn(UInt64.valueOf(10000));
+
+    forkReconstructor.onNewFinalizedCheckpoint(
+        new Checkpoint(UInt64.valueOf(4), dataStructureUtil.randomBytes32()), false);
+    verify(sidecarArchivePrunableChannel).onSidecarArchivePrunableSlot(UInt64.valueOf(31));
+
+    // the last slot before the fork, although blocks up to slot 79 could be archived
+    forkReconstructor.onNewFinalizedCheckpoint(
+        new Checkpoint(UInt64.valueOf(10), dataStructureUtil.randomBytes32()), false);
+    verify(sidecarArchivePrunableChannel).onSidecarArchivePrunableSlot(UInt64.valueOf(39));
+    verifyNoMoreInteractions(sidecarArchivePrunableChannel);
   }
 
   @TestTemplate
@@ -1214,7 +1236,7 @@ public class DataColumnSidecarArchiveReconstructorImplTest {
   public void isSidecarArchived_trueUpToSignalledArchivePrunableSlot() {
     when(store.getTimeSeconds()).thenReturn(UInt64.valueOf(10000));
     final DataColumnSidecarArchiveReconstructorImpl spiedReconstructor =
-        newReconstructor(availabilityRequiredSpec(), () -> true, 0);
+        newReconstructor(TestSpecFactory.createMinimalFulu(), () -> true, 0);
     final UInt64 finalizedEpoch = UInt64.valueOf(10);
 
     spiedReconstructor.onNewFinalizedCheckpoint(
